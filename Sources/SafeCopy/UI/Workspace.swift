@@ -18,6 +18,7 @@ final class Workspace {
     @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var cleanupTask: Task<Void, Never>?
     @ObservationIgnored var showWindow: (() -> Void)?
+    @ObservationIgnored var notifyConflict: (() -> Void)?
     @ObservationIgnored var hideWindow: (() -> Void)?
     @ObservationIgnored var badge: ((String?) -> Void)?
     let storage: URL
@@ -274,7 +275,7 @@ final class Workspace {
             } else {
                 sidebarVisible = true
             }
-            showWindow?()
+            notifyConflict?()
         }
         return await session.ask(name)
     }

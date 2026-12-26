@@ -26,6 +26,9 @@ def inspect(app):
     checked(info["LSMinimumSystemVersion"] == "14.0", "unexpected deployment target")
     exe = contents / "MacOS/SafeCopy"
     checked(os.access(exe, os.X_OK), "missing executable bit")
+    binary = exe.read_bytes()
+    checked(b"/Users/" not in binary and b"/private/tmp/safecopy-" not in binary,
+            "local source or build path in package")
     archs = subprocess.check_output(["lipo", "-archs", exe], text=True).split()
     checked(set(archs) == {"arm64", "x86_64"}, "expected Apple Silicon and Intel")
     for name in ("LICENSE.txt", "SafeCopy.icns"):

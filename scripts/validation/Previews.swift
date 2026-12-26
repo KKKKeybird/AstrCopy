@@ -30,7 +30,8 @@ struct Previews {
             id: UUID(), sources: [URL(filePath: "/Volumes/相机/城市夜景.mov", directoryHint: .notDirectory)],
             destination: URL(filePath: "/Volumes/资料/视频", directoryHint: .isDirectory))
         try FinishedTransfer(
-            job: previous, result: ProgressInfo(), date: Date(timeIntervalSince1970: 1_798_243_200)
+            job: previous, result: ProgressInfo(verified: 870_000_000),
+            date: Date(timeIntervalSince1970: 1_798_243_200)
         )
         .save(in: store)
         let board = Workspace(storage: store, preferences: prefs)
@@ -97,6 +98,21 @@ struct Previews {
             }
         window.appearance = NSAppearance(named: .darkAqua)
         try render("progress")
+        let menu = MenuBarView(board: board, open: {}, quit: {})
+        let menuHost = NSHostingView(rootView: menu.background(.background))
+        let panel = PreviewWindow(
+            contentRect: NSRect(origin: .zero, size: menuHost.fittingSize),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        panel.contentView = menuHost
+        panel.layoutIfNeeded()
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+        panel.displayIfNeeded()
+        guard let snapshot = menuHost.bitmapImageRepForCachingDisplay(in: menuHost.bounds) else {
+            throw CopyIssue("missing summary bitmap")
+        }
+        menuHost.cacheDisplay(in: menuHost.bounds, to: snapshot)
+        try snapshot.representation(using: .png, properties: [:])?
+            .write(to: environment.appending(path: "menu.png"))
         window.appearance = NSAppearance(named: .aqua)
         var example = stat()
         example.st_size = 760_000_000

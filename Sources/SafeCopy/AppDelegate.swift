@@ -1,7 +1,8 @@
 import SwiftUI
 
 @main @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private var status: MenuBarController?
     private let board = Workspace()
     private var window: NSWindow?
 
@@ -16,12 +17,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.servicesProvider = self
+        status = MenuBarController(board: board)
         installMenus()
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(didMount), name: NSWorkspace.didMountNotification, object: nil)
         board.badge = { NSApp.dockTile.badgeLabel = $0 }
         board.showWindow = { [weak self] in self?.show() }
-        board.hideWindow = { [weak self] in self?.window?.orderOut(nil) }
+        board.notifyConflict = { [weak self] in
+            if self?.window?.isVisible == true { self?.show() }
+        }
+        board.hideWindow = { [weak self] in self?.background() }
         show()
     }
 
@@ -79,10 +84,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func newTask() { board.prepare() }
 
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard sender === window else { return true }
+        background()
+        return false
+    }
+
+    private func background() {
+        window?.orderOut(nil)
+        NSApp.setActivationPolicy(.accessory)
+    }
+
     private func show() {
+        status?.close()
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
         if window == nil {
             let host = NSHostingController(rootView: WorkspaceView(board: board))
             let main = NSWindow(contentViewController: host)
+            main.delegate = self
             main.title = "SafeCopy"
             main.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             main.isReleasedWhenClosed = false
@@ -144,6 +166,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         let windows = menu("窗口")
         windows.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windows.addItem(withTitle: "任务摘要", action: #selector(MenuBarController.toggle), keyEquivalent: "T").target =
+            status
         NSApp.windowsMenu = windows
         NSApp.mainMenu = root
     }

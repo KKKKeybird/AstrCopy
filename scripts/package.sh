@@ -14,7 +14,7 @@ case "$mode" in
             { echo 'Set SIGN_IDENTITY and NOTARY_PROFILE for distribution.' >&2; exit 2; }
         suffix=universal
         ;;
-    --local) export SIGN_IDENTITY=-; suffix=universal-local ;;
+    --local) export SIGN_IDENTITY=-; suffix=universal-adhoc ;;
     *) echo "Usage: $0 [--local|--notarize]" >&2; exit 2 ;;
 esac
 version=$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)

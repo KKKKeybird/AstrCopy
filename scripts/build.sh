@@ -22,6 +22,11 @@ swift build "${flags[@]}" -j "${BUILD_JOBS:-3}"
 bin=$(swift build "${flags[@]}" --show-bin-path)
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 install -m 755 "$bin/SafeCopy" "$app/Contents/MacOS/SafeCopy"
+# SwiftPM emits a debug map with absolute source and object paths.
+# Remove it before signing either slice of a release build.
+if [[ "$configuration" == release ]]; then
+    xcrun strip -S "$app/Contents/MacOS/SafeCopy"
+fi
 cp Resources/Info.plist "$app/Contents/Info.plist"
 cp LICENSE "$app/Contents/Resources/LICENSE.txt"
 plutil -lint "$app/Contents/Info.plist"
