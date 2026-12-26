@@ -3,7 +3,7 @@ import Foundation
 /// Each worker runs on a background task and owns a single SQLite connection.
 final class CopyWorker {
     typealias Report = @Sendable (ProgressInfo) -> Void
-    typealias Ask = @Sendable (String) async -> Transfer.Collision
+    typealias Ask = @Sendable (Conflict) async -> Transfer.Collision
 
     struct Receipt: Codable {
         let source: Fingerprint
@@ -11,12 +11,20 @@ final class CopyWorker {
         var name: String
         let temporary: String
         var created: FileID?
+        var replaced: Fingerprint?
+        var replacedChange: [Int]?
+        var backup: String?
+        var merged: Bool?
         var published: Fingerprint?
         var sha256: String?
 
         func validate() throws {
             let token = temporary.dropFirst(".safecopy-".count).dropLast(".part".count)
-            guard !name.isEmpty, name != "..", name != ".", !name.contains("/"),
+            guard
+                backup == nil
+                    || (backup != "." && backup != ".." && backup?.contains("/") == false
+                        && backup?.utf8.contains(0) == false && backup != name && backup != temporary),
+                !name.isEmpty, name != "..", name != ".", !name.contains("/"),
                 !name.utf8.contains(0), let uuid = UUID(uuidString: String(token)),
                 temporary == ".safecopy-" + uuid.uuidString + ".part"
             else {
@@ -99,7 +107,7 @@ final class CopyWorker {
         let journal = try Journal(database)
         let worker = CopyWorker(
             job: job, locations: current, journal: journal, interval: interval, ask: ask, report: report)
-        let result: ProgressInfo
+        var result: ProgressInfo
         do {
             result = try await worker.execute()
         } catch {
@@ -107,8 +115,13 @@ final class CopyWorker {
             throw error
         }
         if result.failures == 0 {
-            try FinishedTransfer(job: job, result: result, date: .now).save(in: storage)
-            try? journal.compact()
+            if job.move == true {
+                result.moveState = result.skipped == 0 ? .pending : .retained
+            }
+            var finishedJob = job
+            finishedJob.locations = current
+            try FinishedTransfer(job: finishedJob, result: result, date: .now).save(in: storage)
+            if result.moveState != .pending { try? journal.compact() }
         } else {
             try? journal.put("lastProgress", result)
         }

@@ -13,10 +13,14 @@ extension CopyWorker {
         defer { close(src) }
         guard try Fingerprint(Disk.info(src)) == expected else { throw CopyIssue("来源已变化") }
         let direct = options.direct == true
-        if let final = try Disk.at(dir, entry.name), entry.published != nil || !direct || entry.created == nil {
+        if let final = try Disk.at(dir, entry.name),
+            Fingerprint(final) != entry.replaced,
+            entry.published != nil || !direct || entry.created == nil
+        {
             guard entry.created == FileID(final), entry.published == Fingerprint(final) else {
                 throw CopyIssue("目标已存在或已被更改，未覆盖")
             }
+            try finishExchange(entry, dir: dir)
             let prior = try journal.priorResult(itemID)
             progress.reused += expected.size
             if options.strict || prior?.status != .copied || entry.sha256 == nil {
@@ -90,7 +94,18 @@ extension CopyWorker {
         try journal.put(key, entry)
         if !direct {
             try Task.checkCancellation()
-            try Disk.check(renameatx_np(dir, entry.temporary, dir, entry.name, UInt32(RENAME_EXCL)))
+            if let old = entry.replaced {
+                guard let live = try Disk.at(dir, entry.name), Fingerprint(live) == old,
+                    entry.replacedChange == [live.st_ctimespec.tv_sec, live.st_ctimespec.tv_nsec],
+                    live.st_nlink == 1, live.st_mode & S_IFMT == S_IFREG
+                else {
+                    throw CopyIssue("原目标已变化，已中止覆盖")
+                }
+                try Disk.check(renameatx_np(dir, entry.temporary, dir, entry.name, UInt32(RENAME_SWAP)))
+                try finishExchange(entry, dir: dir)
+            } else {
+                try Disk.check(renameatx_np(dir, entry.temporary, dir, entry.name, UInt32(RENAME_EXCL)))
+            }
         }
         guard let output = try Disk.at(dir, entry.name), Fingerprint(output) == entry.published else {
             throw CopyIssue("提交结果不确定，请检查目标")

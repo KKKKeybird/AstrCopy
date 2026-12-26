@@ -6,10 +6,17 @@ final class Workspace {
     private(set) var sessions: [Session] = []
     private(set) var history: [FinishedTransfer]
     var current: Session
-    private(set) var running: Session?
+    private(set) var active: [Session] = []
+    var running: Session? { active.first }
+    private(set) var parallelism: Int
+    private(set) var cleaning: Session?
+    var busy: Bool { !active.isEmpty || cleaning != nil }
+    var sidebarVisible = true
+    var pausedAll = false
     private var queue: [Session] = []
     private var quitting = false
-    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var cleanupTask: Task<Void, Never>?
     @ObservationIgnored var showWindow: (() -> Void)?
     @ObservationIgnored var hideWindow: (() -> Void)?
     @ObservationIgnored var badge: ((String?) -> Void)?
@@ -20,6 +27,8 @@ final class Workspace {
     init(storage: URL = Transfer.storage, preferences: UserDefaults = .standard) {
         self.storage = storage
         self.preferences = preferences
+        let count = preferences.integer(forKey: "parallelism")
+        parallelism = (1...4).contains(count) ? count : 2
         recent = preferences.stringArray(forKey: "recent") ?? []
         history = FinishedTransfer.history(in: storage)
         let pending = Transfer.pending(in: storage).map { Session($0) }
@@ -85,11 +94,78 @@ final class Workspace {
     }
 
     private func runNext() {
-        guard !quitting, running == nil, let session = queue.first, session.state == .queued,
-            let job = session.pinned
-        else { return }
-        queue.removeFirst()
-        running = session
+        guard !quitting, !pausedAll, cleaning == nil else { return }
+        while active.count < parallelism, let index = queue.firstIndex(where: canLaunch) {
+            let next = queue.remove(at: index)
+            if let job = next.pinned { launch(next, job) }
+        }
+    }
+
+    private func canLaunch(_ session: Session) -> Bool {
+        guard session.state == .queued, let job = session.pinned else { return false }
+        for prior in queue {
+            if prior === session { break }
+            if let earlier = prior.pinned, job.intersects(earlier) { return false }
+        }
+        return !active.contains { other in
+            guard let current = other.pinned else { return true }
+            return job.intersects(current)
+        }
+    }
+
+    func setParallelism(_ count: Int) {
+        parallelism = min(4, max(1, count))
+        preferences.set(parallelism, forKey: "parallelism")
+        runNext()
+    }
+
+    func pauseAll() {
+        pausedAll = true
+        for session in active + queue + sessions.filter({ $0.state == .waiting }) {
+            pause(session)
+        }
+        pausedAll = false
+    }
+
+    func resumeAll() {
+        for session in sessions where session.state == .paused { start(session) }
+    }
+
+    func prioritize(_ session: Session) {
+        guard session.state == .queued, let index = queue.firstIndex(where: { $0 === session }) else { return }
+        queue.insert(queue.remove(at: index), at: 0)
+        runNext()
+    }
+
+    func position(_ session: Session) -> Int? {
+        queue.firstIndex(where: { $0 === session }).map { $0 + 1 }
+    }
+
+    func duplicate(_ job: Transfer) {
+        current = Session()
+        sessions.append(current)
+        current.append(job.sources)
+        current.strict = job.strict
+        current.limitMiB = job.limitMiB ?? 0
+        current.keepDate = job.keepDate
+        current.stayAwake = job.stayAwake
+        current.mergeFolders = job.mergeFolders == true
+        current.chooseTarget([job.destination])
+        current.notice = "已新建复制草稿，请确认来源、目标和同名策略。"
+    }
+
+    private func updateBadge() {
+        if active.count > 1 {
+            badge?("\(active.count) 项")
+        } else if let first = active.first {
+            badge?(String(Int(first.progress.fraction * 100)) + "%")
+        } else {
+            badge?(sessions.contains(where: { $0.state == .failed }) ? "!" : nil)
+        }
+    }
+
+    private func launch(_ session: Session, _ job: Transfer) {
+        active.append(session)
         // A failed attempt to reach an offline volume must not erase the
         // previous checkpoint from the waiting or paused screen.
         session.progress.stage = "核对存储位置"
@@ -102,12 +178,12 @@ final class Workspace {
         session.state = .running
         let runID = UUID()
         session.workerID = runID
-        task = Task {
+        tasks[session.id] = Task {
             defer {
                 session.cancelQuestion()
-                badge?(session.state == .failed ? "!" : nil)
-                running = nil
-                task = nil
+                active.removeAll { $0 === session }
+                tasks.removeValue(forKey: session.id)
+                updateBadge()
                 runNext()
             }
             do {
@@ -120,7 +196,7 @@ final class Workspace {
                         Task { @MainActor in
                             if session.state == .running, session.workerID == runID {
                                 session.update(value)
-                                self.badge?(String(Int(value.fraction * 100)) + "%")
+                                self.updateBadge()
                             }
                         }
                     })
@@ -130,7 +206,8 @@ final class Workspace {
                     history = FinishedTransfer.history(in: storage)
                     pruneHistory()
                 }
-                if session.closeOnSuccess, session.state == .finished, info.skipped == 0,
+                if session.closeOnSuccess, !session.move, active.count == 1, session.state == .finished,
+                    info.skipped == 0,
                     current === session, queue.isEmpty
                 {
                     hideWindow?()
@@ -180,25 +257,32 @@ final class Workspace {
             session.waitingTask?.cancel()
             session.pinTask?.cancel()
         }
-        if let running { pause(running) }
+        cleanupTask?.cancel()
+        for session in active { pause(session) }
     }
 
     func checkWaiting() {
         for session in sessions where session.state == .waiting { start(session) }
     }
 
-    private func resolveConflict(in session: Session, name: String) async -> Transfer.Collision {
-        if session.decision == nil {
-            current = session
+    private func resolveConflict(in session: Session, name: Conflict) async -> Transfer.Collision {
+        if (name.folder ? session.folderDecision : session.decision).map(name.allows) != true {
+            if current.conflict == nil && !current.showDetails && !current.showReview
+                && !current.showMoveConfirmation
+            {
+                current = session
+            } else {
+                sidebarVisible = true
+            }
             showWindow?()
         }
         return await session.ask(name)
     }
 
     func pause(_ session: Session) {
-        if session === running {
+        if active.contains(where: { $0 === session }) {
             session.state = .pausing
-            task?.cancel()
+            tasks[session.id]?.cancel()
             session.cancelQuestion()
         } else if session.state == .preparing {
             session.pinTask?.cancel()
@@ -248,17 +332,24 @@ final class Workspace {
     }
 
     private func pruneHistory() {
-        let active = Set(sessions.map(\.id))
-        let expired = history.dropFirst(20).filter { !active.contains($0.id) }
+        let active = Set(
+            sessions.filter { $0.state != .finished || $0 === current || $0.showReview || $0.showDetails }.map(\.id)
+        )
+        let expired = history.dropFirst(20)
+            .filter {
+                !active.contains($0.id) && $0.result.moveState != .pending && $0.result.moveState != .interrupted
+            }
         for old in expired {
             do {
                 try old.job.forget(in: storage)
                 history.removeAll { $0.id == old.id }
+                sessions.removeAll { $0.id == old.id }
             } catch { current.notice = "未能移除过期历史记录。" }
         }
     }
 
     func clearHistory() {
+        guard cleaning == nil else { return }
         for item in history {
             do {
                 try item.job.forget(in: storage)
@@ -267,6 +358,36 @@ final class Workspace {
             } catch { current.notice = "无法清除历史记录 · " + error.localizedDescription }
         }
     }
+
+    func finishMove(_ session: Session, remove: Bool) {
+        guard !busy, session.state == .finished, session.progress.moveState == .pending, let job = session.pinned
+        else { return }
+        cleaning = session
+        session.state = .cleaning
+        session.notice = nil
+        cleanupTask = Task {
+            defer {
+                history = FinishedTransfer.history(in: storage)
+                if let saved = history.first(where: { $0.id == job.id }) { session.progress = saved.result }
+                session.state = .finished
+                cleaning = nil
+                cleanupTask = nil
+                runNext()
+            }
+            do {
+                session.progress = try await MoveFinalizer.finish(job, storage: storage, remove: remove) { line in
+                    Task { @MainActor in
+                        if session.state == .cleaning { session.notice = line }
+                    }
+                }
+                session.notice = nil
+            } catch {
+                session.notice = error is CancellationError ? "已停止。请核对两端文件。" : error.localizedDescription
+            }
+        }
+    }
+
+    func stopCleanup() { cleanupTask?.cancel() }
 
     func clearRecent() {
         preferences.removeObject(forKey: "recent")

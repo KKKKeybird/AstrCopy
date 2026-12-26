@@ -8,7 +8,7 @@ struct StatusView: View {
         let info = session.progress
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(session.state == .running ? info.stage : session.state.rawValue).font(.headline)
+                Text(session.stateTitle).font(.headline)
                 Spacer()
                 if session.state == .running, session.conflictName == nil {
                     if info.speed > 0 {
@@ -30,17 +30,8 @@ struct StatusView: View {
                 }
             }
             ProgressMeters(info: info)
-            if let name = session.conflictName {
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text("目标已存在「\(name)」").lineLimit(2).truncationMode(.middle)
-                        Toggle("本次其余冲突也这样处理", isOn: $session.applyToRest).toggleStyle(.checkbox)
-                    }
-                    Spacer()
-                    Button("跳过") { session.resolve(.skip) }
-                    Button("保留两份") { session.resolve(.keep) }.buttonStyle(.borderedProminent)
-                }
-                .padding(12).panelBackground()
+            if let conflict = session.conflict {
+                ConflictView(session: session, conflict: conflict)
             } else if session.state == .running {
                 HStack {
                     Text(info.path.isEmpty ? "准备文件清单…" : info.path)
@@ -91,11 +82,25 @@ struct StatusView: View {
                 Spacer()
             }
             if session.state == .finished {
-                Label(
-                    info.skipped > 0 ? "已结束，存在跳过项目" : "复制与校验完成，源文件已保留",
-                    systemImage: info.skipped > 0 ? "info.circle" : "checkmark.circle.fill"
-                )
-                .foregroundStyle(info.skipped > 0 ? Color.orange : .green)
+                if let status = info.moveState {
+                    switch status {
+                    case .pending:
+                        Label("已复制并严格校验。来源仍在，可确认移动或保留来源。", systemImage: "shield").foregroundStyle(.secondary)
+                    case .interrupted:
+                        Label("清理中断，部分来源可能已移除。请逐项核对两端。", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                    case .retained:
+                        Label("已保留全部来源" + (info.skipped > 0 ? "，存在跳过项。" : "。"), systemImage: "info.circle")
+                    case .moved:
+                        Label("移动完成，已移除已核对的来源。", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    }
+                } else {
+                    Label(
+                        info.skipped > 0 ? "已结束，存在跳过项目" : "复制与校验完成，源文件已保留",
+                        systemImage: info.skipped > 0 ? "info.circle" : "checkmark.circle.fill"
+                    )
+                    .foregroundStyle(info.skipped > 0 ? Color.orange : .green)
+                }
             }
         }
         .sheet(isPresented: $session.showDetails) {

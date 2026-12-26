@@ -6,6 +6,7 @@ final class Session: Identifiable {
     enum State: String {
         case draft = "准备"
         case preparing = "正在检查"
+        case cleaning = "完成移动中"
         case discarding = "正在清理"
         case queued = "排队中"
         case running = "传输中"
@@ -28,6 +29,10 @@ final class Session: Identifiable {
     var checkingDestination = false
     var checkingSources = false
     var collision = Transfer.Collision.ask
+    var move = false
+    var mergeFolders = false
+    var keepPrevious = true
+    var showMoveConfirmation = false
     var strict = false
     var requiresDirect = false
     var allowDirect = false
@@ -38,7 +43,9 @@ final class Session: Identifiable {
     var progress = ProgressInfo()
     var samples: [SpeedSample] = []
     var notice: String?
-    var conflictName: String?
+    var conflict: Conflict?
+    var conflictName: String? { conflict?.name }
+    var folderDecision: Transfer.Collision?
     var applyToRest = false
     var decision: Transfer.Collision?
     var expanded = false
@@ -65,6 +72,9 @@ final class Session: Identifiable {
             sourceDescription = describeSources()
             destination = job.destination
             collision = job.collision
+            move = job.move == true
+            mergeFolders = job.mergeFolders == true
+            keepPrevious = job.keepPrevious != false
             strict = job.strict
             requiresDirect = job.direct == true
             allowDirect = requiresDirect
@@ -147,6 +157,12 @@ final class Session: Identifiable {
         }
     }
 
+    var stateTitle: String {
+        if state == .finished { return progress.moveState?.rawValue ?? (progress.skipped > 0 ? "有跳过项" : "完成") }
+        if conflictName != nil { return "等待处理同名" }
+        return state == .running ? progress.stage : state.rawValue
+    }
+
     var title: String {
         guard let first = sources.first else { return "新建任务" }
         return first.lastPathComponent + (sources.count > 1 ? " 等 \(sources.count) 项" : "")
@@ -173,8 +189,9 @@ final class Session: Identifiable {
         notice = nil
         let job = Transfer(
             id: id, sources: sources, destination: destination, collision: collision,
-            strict: strict, direct: requiresDirect && allowDirect, limitMiB: limitMiB, keepDate: keepDate,
-            stayAwake: stayAwake, closeOnSuccess: closeOnSuccess)
+            move: move, mergeFolders: mergeFolders, keepPrevious: keepPrevious, strict: strict || move,
+            direct: requiresDirect && allowDirect, limitMiB: limitMiB, keepDate: keepDate,
+            stayAwake: stayAwake, closeOnSuccess: closeOnSuccess && !move)
         pinned = job
         return job
     }
@@ -233,6 +250,7 @@ final class Session: Identifiable {
                 space = result.1
                 chosenTarget = result.3
                 requiresDirect = !result.2
+                if requiresDirect && collision.replaces { collision = .ask }
                 allowDirect = false
                 checkingDestination = false
             } catch {
@@ -258,20 +276,22 @@ final class Session: Identifiable {
         }
     }
 
-    func ask(_ name: String) async -> Transfer.Collision {
-        if let decision { return decision }
+    func ask(_ question: Conflict) async -> Transfer.Collision {
+        if let action = question.folder ? folderDecision : decision, question.allows(action) { return action }
         if Task.isCancelled { return .skip }
         applyToRest = false
-        conflictName = name
+        conflict = question
         return await withCheckedContinuation { answer = $0 }
     }
 
     func resolve(_ choice: Transfer.Collision) {
         guard let pending = answer else { return }
-        if applyToRest { decision = choice }
+        if applyToRest {
+            if conflict?.folder == true { folderDecision = choice } else { decision = choice }
+        }
         applyToRest = false
         answer = nil
-        conflictName = nil
+        conflict = nil
         pending.resume(returning: choice)
     }
 

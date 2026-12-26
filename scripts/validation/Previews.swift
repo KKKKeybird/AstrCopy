@@ -15,12 +15,30 @@ struct Previews {
         NSApplication.shared.setActivationPolicy(.prohibited)
         NSApplication.shared.appearance = NSAppearance(named: .aqua)
         let prefs = UserDefaults(suiteName: "demo." + UUID().uuidString)!
-        let board = Workspace(
-            storage: URL.temporaryDirectory.appending(path: UUID().uuidString), preferences: prefs)
+        let store = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: store, withIntermediateDirectories: true)
         let sample = ["海岸航拍.mov", "日落延时.mov", "封面.dng"]
         let files = sample.map { URL(filePath: "/Volumes/飞牛 NAS/摄影/海边/" + $0, directoryHint: .notDirectory) }
         let dest = URL(filePath: "/Volumes/旅行 SSD/2026/海边", directoryHint: .isDirectory)
-        let session = Session(Transfer(id: UUID(), sources: files, destination: dest))
+        let job = Transfer(id: UUID(), sources: files, destination: dest)
+        try job.save(in: store)
+        let other = Transfer(
+            id: UUID(), sources: [URL(filePath: "/Volumes/资料/照片归档", directoryHint: .isDirectory)],
+            destination: URL(filePath: "/Volumes/备份盘/图库", directoryHint: .isDirectory))
+        try other.save(in: store)
+        let previous = Transfer(
+            id: UUID(), sources: [URL(filePath: "/Volumes/相机/城市夜景.mov", directoryHint: .notDirectory)],
+            destination: URL(filePath: "/Volumes/资料/视频", directoryHint: .isDirectory))
+        try FinishedTransfer(
+            job: previous, result: ProgressInfo(), date: Date(timeIntervalSince1970: 1_798_243_200)
+        )
+        .save(in: store)
+        let board = Workspace(storage: store, preferences: prefs)
+        let session = board.sessions[0]
+        let second = board.sessions[1]
+        second.progress.total = 100_000_000
+        second.progress.written = 60_000_000
+        second.progress.verified = 53_000_000
         session.state = .draft
         session.notice = nil
         session.pinned = nil
@@ -32,12 +50,12 @@ struct Previews {
         session.space = 418_000_000_000
         session.expanded = true
         let window = PreviewWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 688, height: 536),
+            contentRect: NSRect(x: 0, y: 0, width: 940, height: 590),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "SafeCopy"
         let host = NSHostingView(rootView: WorkspaceView(board: board))
         window.contentView = host
-        window.setContentSize(NSSize(width: 688, height: 536))
+        window.setContentSize(NSSize(width: 940, height: 590))
         window.layoutIfNeeded()
         let view = host.superview ?? host
         func render(_ name: String) throws {
@@ -55,6 +73,11 @@ struct Previews {
             try data.write(to: environment.appending(path: name + ".png"))
         }
         try render("prepare")
+        session.move = true
+        session.collision = .newer
+        try render("move")
+        session.move = false
+        session.collision = .ask
         session.state = .running
         session.progress.stage = "正在复制"
         session.progress.path = session.sources[0].path
@@ -74,5 +97,26 @@ struct Previews {
             }
         window.appearance = NSAppearance(named: .darkAqua)
         try render("progress")
+        window.appearance = NSAppearance(named: .aqua)
+        var example = stat()
+        example.st_size = 760_000_000
+        example.st_mtimespec.tv_sec = 1_796_800_000
+        let input = Fingerprint(example)
+        example.st_size = 586_000_000
+        example.st_mtimespec.tv_sec = 1_796_600_000
+        session.conflict = Conflict(
+            name: sample[1], folder: false, source: input, target: Fingerprint(example), canMerge: false,
+            canReplace: true)
+        session.progress.speed = 0
+        session.progress.currentBytes = 0
+        session.progress.written = 800_000_000
+        session.progress.verified = 1_600_000_000
+        session.progress.complete = 1
+        session.progress.recent = [
+            ResultRow(
+                id: 1, source: files[0].path, target: dest.appending(component: sample[0]).path,
+                size: 1_600_000_000, status: .copied, message: "SHA-256 一致")
+        ]
+        try render("conflict")
     }
 }

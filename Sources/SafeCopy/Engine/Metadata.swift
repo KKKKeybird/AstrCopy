@@ -17,7 +17,7 @@ enum Metadata {
         }
     }
 
-    private static func verifyImportantAttributes(from src: Int32, to dst: Int32) throws {
+    static func verifyImportantAttributes(from src: Int32, to dst: Int32) throws {
         // One list request rather than one network round trip for each absent key.
         let size = flistxattr(src, nil, 0, 0)
         if size < 0 {

@@ -6,6 +6,10 @@
 
 **结论**　建议首版用原生分块复制。对已经写好的块，本地可以验证并复用。若 SMB 未提供可信的版本证明，要确认源前缀仍然相同，就得再次验证源。界面应分别显示复用量、传输量及校验读取量。
 
+## 0.2 的交互调整
+
+参考 [TeraCopy 侧栏](https://support.codesector.com/en/articles/9902488-sidebar)、[同名文件处理](https://support.codesector.com/en/articles/8789948-file-replace-dialog)和[工具栏](https://support.codesector.com/en/articles/9902525-toolbar)，将运行任务与历史合并到同一侧栏，增加按时间和大小处理冲突、重新扫描。SafeCopy 的任务并发上限、交换前校验、保留旧版与移动二次确认由本项目自行设计。下文保留早期选型记录。
+
 ## Windows 版 TeraCopy 的窗口逻辑
 
 这里研究的是 Explorer 右键新建清单的路径。依据 Code Sector 的 Windows 帮助、产品页和 [3.17 界面截图](https://cellphones.com.vn/sforum/teracopy)。未在 Windows 上运行客户端，版本间按钮位置可能有差异。

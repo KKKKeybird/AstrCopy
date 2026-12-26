@@ -24,16 +24,23 @@ struct SessionFooter: View {
             switch session.state {
             case .draft:
                 Button("取消") { board.dismiss(session, closeIfEmpty: true) }
-                Button(board.running == nil ? "开始复制" : "加入队列") { board.start(session) }
-                    .buttonStyle(.borderedProminent).disabled(!session.canStart)
-                    .keyboardShortcut(.return, modifiers: [.command])
+                Button(
+                    board.active.count >= board.parallelism || board.cleaning != nil
+                        ? "加入队列" : (session.move ? "开始移动" : "开始复制")
+                ) { board.start(session) }
+                .buttonStyle(.borderedProminent).disabled(!session.canStart)
+                .keyboardShortcut(.return, modifiers: [.command])
             case .preparing:
                 ProgressView().controlSize(.small)
                 Button("取消检查") { board.pause(session) }
+            case .cleaning:
+                ProgressView().controlSize(.small)
+                Button("停止清理") { board.stopCleanup() }
             case .discarding:
                 ProgressView().controlSize(.small)
                 Text("正在清理临时文件…").foregroundStyle(.secondary)
             case .queued:
+                if let n = board.position(session), n > 1 { Button("优先执行") { board.prioritize(session) } }
                 Button("退出排队") { board.pause(session) }
             case .running:
                 Button("暂停", systemImage: "pause.fill") { board.pause(session) }
@@ -81,6 +88,14 @@ struct SessionFooter: View {
                 }
                 .buttonStyle(.borderedProminent)
             case .finished:
+                if session.progress.moveState == .pending {
+                    Button("确认移动…") { session.showMoveConfirmation = true }
+                        .buttonStyle(.borderedProminent).disabled(board.busy)
+                        .help(board.busy ? "其他传输结束或暂停后才能清理来源" : "检查来源清单后再确认")
+                        .sheet(isPresented: $session.showMoveConfirmation) {
+                            MoveConfirmation(board: board, session: session)
+                        }
+                }
                 if let job = session.pinned, session.progress.complete > 0 {
                     Button("复查目标…") { session.showReview = true }
                         .help("重新读取目标文件，与本任务保存的 SHA-256 比较")
@@ -88,7 +103,9 @@ struct SessionFooter: View {
                             TargetReviewView(job: job, storage: board.storage)
                         }
                 }
-                Button("完成") { board.dismiss(session, closeIfEmpty: true) }.buttonStyle(.borderedProminent)
+                Button(session.progress.moveState == .pending ? "稍后处理" : "完成") {
+                    board.dismiss(session, closeIfEmpty: true)
+                }
             }
         }
         .controlSize(.large)

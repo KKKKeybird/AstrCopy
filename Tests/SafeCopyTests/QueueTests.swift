@@ -194,3 +194,92 @@ extension QueueTests {
         #expect(record.written > 0 && record.written < 4 * CopyWorker.blockSize)
     }
 }
+
+extension QueueTests {
+    @Test func parallelTransfersAndSerialLimit() async throws {
+        let fixture = try Fixture()
+        let board = try makeWorkspace(fixture)
+        defer { board.clearRecent() }
+        var jobs: [Session] = []
+        for n in 1...3 {
+            let destination = fixture.root.appending(path: "result-\(n)")
+            try fixture.manager.createDirectory(at: destination, withIntermediateDirectories: false)
+            try Data([12]).write(to: destination.appending(path: "file\(n)"))
+            board.prepare([try fixture.file("file\(n)")])
+            let session = board.current
+            session.chooseTarget([destination])
+            try await wait { session.canStart }
+            jobs.append(session)
+            board.start(session)
+            try await wait { session.state == .queued || session.conflictName != nil }
+        }
+        try await wait { board.active.count == 2 && jobs[0].conflictName != nil && jobs[1].conflictName != nil }
+        #expect(jobs[2].state == .queued)
+        board.setParallelism(1)
+        jobs[0].resolve(.skip)
+        try await wait { jobs[0].state == .finished }
+        #expect(board.active.count == 1 && jobs[2].state == .queued)
+        board.pauseAll()
+        try await wait { board.active.isEmpty }
+        #expect(jobs[1].state == .paused && jobs[2].state == .paused)
+        board.setParallelism(2)
+        board.resumeAll()
+        try await wait { jobs[1].conflictName != nil && jobs[2].conflictName != nil }
+        jobs[1].resolve(.overwrite)
+        jobs[2].resolve(.keep)
+        try await wait { board.history.count == 3 }
+        #expect(board.active.isEmpty && jobs[1].progress.complete == 1 && jobs[2].progress.complete == 1)
+    }
+
+    @Test func pendingMoveSurvivesReopeningAndNeedsConfirmation() async throws {
+        let fx = try Fixture()
+        let file = try fx.file("sample")
+        let board = try makeWorkspace(fx)
+        defer { board.clearRecent() }
+        let session = board.current
+        session.append([file])
+        session.chooseTarget([fx.target])
+        session.move = true
+        try await wait { session.canStart }
+        board.start(session)
+        try await wait { session.state == .finished }
+        #expect(session.progress.moveState == .pending && fx.manager.fileExists(atPath: file.path))
+        let reopened = try makeWorkspace(fx)
+        let record = try #require(reopened.history.first)
+        reopened.review(record)
+        #expect(reopened.current.move && reopened.current.progress.moveState == .pending)
+        reopened.finishMove(reopened.current, remove: true)
+        try await wait { !reopened.busy }
+        #expect(reopened.current.progress.moveState == .moved)
+        #expect(!fx.manager.fileExists(atPath: file.path))
+        #expect(try Data(contentsOf: fx.target.appending(path: "sample")) == Data(repeating: 35, count: 5))
+    }
+}
+
+extension QueueTests {
+    @Test func twoIndependentWritersActuallyMakeProgress() async throws {
+        let fx = try Fixture()
+        let board = try makeWorkspace(fx)
+        defer { board.clearRecent() }
+        var jobs: [Session] = []
+        for n in 1...2 {
+            let folder = fx.root.appending(path: "album-\(n)")
+            try fx.manager.createDirectory(at: folder, withIntermediateDirectories: false)
+            let source = try fx.file("video-\(n)", CopyWorker.blockSize * 3)
+            board.prepare([source])
+            let s = board.current
+            s.limitMiB = 10
+            s.chooseTarget([folder])
+            try await wait { s.canStart }
+            jobs.append(s)
+            board.start(s)
+        }
+        try await wait { board.active.count == 2 && jobs.allSatisfy { $0.progress.written > 0 } }
+        board.pause(jobs[0])
+        try await wait { jobs[0].state == .paused && jobs[1].state == .finished }
+        board.start(jobs[0])
+        try await wait { jobs[0].state == .finished }
+        #expect(jobs[0].progress.reused > 0)
+        #expect(board.history.count == 2)
+    }
+}

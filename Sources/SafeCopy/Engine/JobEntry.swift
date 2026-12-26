@@ -51,13 +51,14 @@ extension CopyWorker {
             entry = saved
             entry.created = saved.created?.mounted(on: parent.id.device)
             entry.published = saved.published?.mounted(on: parent.id.device)
-            if !item.folder, job.direct != true, let existing = try Disk.at(dir, entry.name),
+            entry.replaced = saved.replaced?.mounted(on: parent.id.device)
+            if !item.folder, entry.replaced == nil, job.direct != true, let existing = try Disk.at(dir, entry.name),
                 FileID(existing) != entry.created, let partial = try Disk.at(dir, entry.temporary),
                 FileID(partial) == entry.created, partial.st_nlink == 1, partial.st_mode & S_IFMT == S_IFREG
             {
                 // Another application won the name while our verified file was
                 // waiting for commit. Offer the same non-destructive choices.
-                guard let replacement = try await chooseName(item, dir: dir) else {
+                guard let replacement = try await select(item, dir: dir, allowReplace: false) else {
                     guard let owned = try Disk.at(dir, entry.temporary),
                         FileID(owned) == entry.created, owned.st_nlink == 1
                     else {
@@ -67,18 +68,33 @@ extension CopyWorker {
                     try record(item, .skipped, "已跳过重名项目")
                     return nil
                 }
-                entry.name = replacement
+                entry.name = replacement.name
                 try journal.put(item.key, entry)
             }
         } else {
-            guard let name = try await chooseName(item, dir: dir) else {
+            guard let selection = try await select(item, dir: dir) else {
                 try record(item, .skipped, "已跳过重名项目")
                 if item.folder { return Destination(url: parent.url, id: parent.id, blocked: "已跳过所在文件夹") }
                 return nil
             }
             entry = Receipt(
-                source: item.stamp, parent: parent.id, name: name,
+                source: item.stamp, parent: parent.id, name: selection.name,
                 temporary: ".safecopy-" + UUID().uuidString + ".part")
+            if selection.merge {
+                entry.created = selection.existing?.id
+                entry.merged = true
+            } else if let old = selection.existing {
+                entry.replaced = old
+                entry.replacedChange = selection.change
+                if job.keepPrevious != false {
+                    let suffix = String(UUID().uuidString.prefix(8))
+                    let ext = item.url.pathExtension
+                    let base = ext.isEmpty ? selection.name : item.url.deletingPathExtension().lastPathComponent
+                    entry.backup =
+                        String(base.prefix(42)) + "（旧版 " + suffix + "）"
+                        + (ext.isEmpty ? "" : "." + String(ext.prefix(12)))
+                }
+            }
             try entry.validate()
             try journal.put(item.key, entry)
         }
@@ -98,13 +114,33 @@ extension CopyWorker {
             else {
                 throw CopyIssue("目标文件夹已变化")
             }
-            return Destination(url: target, id: FileID(existing), source: item)
+            guard FileID(existing).device == parent.id.device else { throw CopyIssue("不能进入目标中的嵌套挂载点") }
+            if entry.merged == true {
+                guard
+                    !job.sources.contains(where: {
+                        ($0.path.lowercased() + "/").hasPrefix(target.path.lowercased() + "/")
+                    })
+                else {
+                    throw CopyIssue("不能合并到包含来源的文件夹")
+                }
+                guard try target.resourceValues(forKeys: [.isPackageKey]).isPackage != true else {
+                    throw CopyIssue("不能合并到文件包")
+                }
+                try journal.clearResult(item.id)
+            }
+            return Destination(url: target, id: FileID(existing), source: entry.merged == true ? nil : item)
         }
         let before = progress.written
         try await copy(
             item.url, dir: dir, entry: &entry, key: item.key, options: job, expected: currentSource, itemID: item.id
         )
-        let message = progress.written == before && item.bytes > 0 ? "已复用" : "SHA-256 一致"
+        if let created = entry.created, job.collision.replaces || job.collision == .ask {
+            try journal.put("output/\(created.inode)", [item.id])
+        }
+        var message = progress.written == before && item.bytes > 0 ? "已复用" : "SHA-256 一致"
+        if entry.replaced != nil {
+            message = entry.backup.map { "已覆盖，旧版保存在同目录 · " + $0 } ?? "已覆盖"
+        }
         try record(item, .copied, message, at: target, hash: entry.sha256)
         return nil
     }
@@ -130,26 +166,4 @@ extension CopyWorker {
         }
     }
 
-    private func chooseName(_ item: PlanItem, dir: Int32) async throws -> String? {
-        let url = item.url
-        let name = url.lastPathComponent
-        if try Disk.at(dir, name) == nil { return name }
-        var choice = job.collision
-        if choice == .ask {
-            activityOff()
-            progress.stage = "等待同名处理"
-            send(force: true)
-            choice = await ask(name)
-            activityOn()
-            try Task.checkCancellation()
-        }
-        guard choice == .keep else { return nil }
-        let ext = item.folder ? "" : url.pathExtension
-        let base = ext.isEmpty ? name : url.deletingPathExtension().lastPathComponent
-        for n in 2...10000 {
-            let candidate = base + " " + String(n) + (ext.isEmpty ? "" : "." + ext)
-            if try Disk.at(dir, candidate) == nil { return candidate }
-        }
-        throw CopyIssue("没有可用的新文件名")
-    }
 }

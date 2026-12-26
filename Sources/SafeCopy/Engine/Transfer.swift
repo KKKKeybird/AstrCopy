@@ -5,12 +5,23 @@ struct Transfer: Codable, Sendable, Identifiable {
         case ask = "询问"
         case keep = "保留两份"
         case skip = "跳过"
+        case overwrite = "覆盖"
+        case newer = "仅来源较新时覆盖"
+        case differentSize = "仅大小不同时覆盖"
+        case larger = "仅来源较大时覆盖"
+        case merge = "合并文件夹"
+
+        var replaces: Bool { [.overwrite, .newer, .differentSize, .larger].contains(self) }
+        static var files: [Self] { allCases.filter { $0 != .merge } }
     }
 
     let id: UUID
     var sources: [URL]
     var destination: URL
     var collision: Collision = .ask
+    var move: Bool?
+    var mergeFolders: Bool?
+    var keepPrevious: Bool?
     var strict = false
     // Optional to keep early development journals readable. Only enabled
     // explicitly for destinations without no-replace atomic rename.
@@ -54,6 +65,13 @@ struct Transfer: Codable, Sendable, Identifiable {
     @concurrent
     func pinned() async throws -> Self {
         var copy = try Disk.validate(self)
+        if copy.move == true {
+            copy.strict = true
+            copy.closeOnSuccess = false
+        }
+        if direct == true && collision.replaces {
+            throw CopyIssue("兼容写入不支持覆盖，请选择询问、跳过或保留两份。")
+        }
         if try !Disk.canPublishAtomically(copy.destination), direct != true {
             throw CopyIssue("此卷不支持排他改名。请确认兼容写入选项后再开始。")
         }
@@ -84,6 +102,14 @@ struct CopyIssue: LocalizedError, Sendable {
 }
 
 struct ProgressInfo: Codable, Sendable {
+    enum MoveState: String, Codable, Sendable {
+        case pending = "待确认移动"
+        case interrupted = "清理中断"
+        case moved = "移动完成"
+        case retained = "已保留来源"
+    }
+    var moveState: MoveState?
+    var removedSources: Int?
     var stage = "正在扫描"
     var path = ""
     var currentBytes: Int64?
@@ -158,4 +184,30 @@ struct ResultRow: Identifiable, Codable, Sendable {
     let status: Status
     let message: String
     var sha256: String?
+}
+
+extension Transfer {
+    /// Never launch two writers into overlapping trees, or read another
+    /// task's output while it is still being assembled.
+    func intersects(_ other: Transfer) -> Bool {
+        func overlaps(_ a: URL, _ b: URL) -> Bool {
+            let left = a.path.lowercased() + "/"
+            let right = b.path.lowercased() + "/"
+            return left.hasPrefix(right) || right.hasPrefix(left)
+        }
+        if overlaps(destination, other.destination) || other.sources.contains(where: { overlaps(destination, $0) })
+            || sources.contains(where: { overlaps(other.destination, $0) })
+        {
+            return true
+        }
+        if let a = locations, let b = other.locations {
+            if a.target.root == b.target.root || a.sources.contains(where: { $0.root == b.target.root })
+                || b.sources.contains(where: { $0.root == a.target.root })
+            {
+                return true
+            }
+            if a.target.network && b.target.network && a.target.share == b.target.share { return true }
+        }
+        return false
+    }
 }

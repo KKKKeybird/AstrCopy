@@ -133,6 +133,14 @@ enum Disk {
         for source in result.sources {
             try Task.checkCancellation()
             let info = try info(source)
+            if job.move == true {
+                let parent = try Self.info(source.deletingLastPathComponent())
+                guard parent.st_dev == info.st_dev,
+                    source.path != FileManager.default.homeDirectoryForCurrentUser.path
+                else {
+                    throw CopyIssue("不能移动整个挂载卷或用户主目录，请选择其中的项目。")
+                }
+            }
             guard source.path != "/" else { throw CopyIssue("不能复制系统根目录") }
             if info.st_mode & S_IFMT == S_IFDIR { roots.insert(FileID(info)) }
             if try FileID(Self.info(source.deletingLastPathComponent())) == target {

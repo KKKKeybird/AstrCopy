@@ -27,12 +27,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         board.beginShutdown()
-        guard board.running != nil else { return .terminateNow }
+        guard board.busy else { return .terminateNow }
         Task {
             // A disconnected volume can hold an OS read indefinitely. Bound
             // graceful shutdown; durable checkpoints also handle sudden exit.
             for _ in 0..<40 {
-                if board.running == nil { break }
+                if !board.busy { break }
                 try? await Task.sleep(for: .milliseconds(50))
             }
             sender.reply(toApplicationShouldTerminate: true)
@@ -86,14 +86,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             main.title = "SafeCopy"
             main.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             main.isReleasedWhenClosed = false
-            main.setContentSize(NSSize(width: 688, height: 536))
-            main.contentMinSize = NSSize(width: 616, height: 490)
+            main.setContentSize(NSSize(width: 940, height: 590))
+            main.contentMinSize = NSSize(width: 640, height: 535)
             main.center()
-            main.setFrameAutosaveName("SafeCopy.Main")
+            main.setFrameAutosaveName("SafeCopy.Workspace")
             window = main
         }
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        let create = menu.addItem(withTitle: "新建任务", action: #selector(newTask), keyEquivalent: "")
+        create.target = self
+        let items = board.sessions.filter { $0.state != .finished && $0.state != .draft }
+        if !items.isEmpty { menu.addItem(.separator()) }
+        for session in items {
+            let percent = session.progress.fraction.formatted(.percent)
+            let title = session.title + " · " + session.stateTitle + " " + percent
+            let item = menu.addItem(withTitle: title, action: #selector(openDockTask(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = session.id
+        }
+        return menu
+    }
+
+    @objc private func openDockTask(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID, let match = board.sessions.first(where: { $0.id == id })
+        else { return }
+        board.current = match
+        board.sidebarVisible = true
+        show()
     }
 
     private func installMenus() {
