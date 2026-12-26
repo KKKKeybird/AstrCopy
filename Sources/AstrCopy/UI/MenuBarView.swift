@@ -9,7 +9,7 @@ struct MenuBarView: View {
         let summary = MenuBarSummary(board: board)
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("SafeCopy", systemImage: "doc.on.doc.fill").font(.headline)
+                Label("AstrCopy", systemImage: "doc.on.doc.fill").font(.headline)
                 Spacer()
                 Text(summary.caption).font(.callout)
                     .foregroundStyle(summary.attention > 0 ? Color.orange : .secondary)
@@ -19,7 +19,7 @@ struct MenuBarView: View {
                 VStack(spacing: 6) {
                     Image(systemName: "tray").font(.title).foregroundStyle(.secondary)
                     Text("没有正在进行的任务")
-                    Text("在 Finder 右键选择「服务 → SafeCopy…」").foregroundStyle(.secondary).font(.callout)
+                    Text("在 Finder 右键选择「服务 → AstrCopy…」").foregroundStyle(.secondary).font(.callout)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 10)
             } else {
@@ -71,7 +71,7 @@ struct MenuBarView: View {
                 Button("任务中心", systemImage: "sidebar.left", action: open)
                 Button("新建任务", systemImage: "plus") { board.prepare() }
                 Spacer()
-                Button("退出", action: quit).help("退出 SafeCopy，停止后台传输")
+                Button("退出", action: quit).help("退出 AstrCopy，停止后台传输")
             }
             .controlSize(.small)
         }

@@ -1,7 +1,7 @@
 import AppKit
 import Testing
 
-@testable import SafeCopy
+@testable import AstrCopy
 
 @MainActor
 struct QueueTests {

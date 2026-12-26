@@ -13,7 +13,7 @@ final class MenuBarController: NSObject {
         item.autosaveName = "SafeCopy.Status"
         item.button?.target = self
         item.button?.action = #selector(toggle)
-        item.button?.setAccessibilityLabel("SafeCopy 任务摘要")
+        item.button?.setAccessibilityLabel("AstrCopy 任务摘要")
         popover.behavior = .transient
         popover.animates = false
         let host = NSHostingController(rootView: summaryView())
@@ -37,11 +37,11 @@ final class MenuBarController: NSObject {
         } onChange: { [weak self] in
             Task { @MainActor in self?.refresh() }
         }
-        let icon = NSImage(systemSymbolName: summary.icon, accessibilityDescription: "SafeCopy")
+        let icon = NSImage(systemSymbolName: summary.icon, accessibilityDescription: "AstrCopy")
         icon?.isTemplate = true
         item.button?.image = icon
         if let panel, panel.isVisible, let button = item.button { panel.position(at: button) }
-        item.button?.toolTip = "SafeCopy · " + summary.caption
+        item.button?.toolTip = "AstrCopy · " + summary.caption
     }
 
     @objc func toggle() {

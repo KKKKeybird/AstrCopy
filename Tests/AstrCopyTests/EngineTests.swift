@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import SafeCopy
+@testable import AstrCopy
 
 struct EngineTests {
     @Test func regularAndEmpty() async throws {

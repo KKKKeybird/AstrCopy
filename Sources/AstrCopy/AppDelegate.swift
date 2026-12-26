@@ -105,7 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let host = NSHostingController(rootView: WorkspaceView(board: board))
             let main = NSWindow(contentViewController: host)
             main.delegate = self
-            main.title = "SafeCopy"
+            main.title = "AstrCopy"
             main.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             main.isReleasedWhenClosed = false
             main.setContentSize(NSSize(width: 940, height: 590))
@@ -152,12 +152,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return menu
         }
 
-        let app = menu("SafeCopy")
+        let app = menu("AstrCopy")
         app.addItem(
-            withTitle: "关于 SafeCopy", action: #selector(NSApp.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+            withTitle: "关于 AstrCopy", action: #selector(NSApp.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(withTitle: "隐藏 SafeCopy", action: #selector(NSApp.hide(_:)), keyEquivalent: "h")
-        app.addItem(withTitle: "退出 SafeCopy", action: #selector(NSApp.terminate(_:)), keyEquivalent: "q")
+        app.addItem(withTitle: "隐藏 AstrCopy", action: #selector(NSApp.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: "退出 AstrCopy", action: #selector(NSApp.terminate(_:)), keyEquivalent: "q")
         let file = menu("文件")
         file.addItem(withTitle: "新建任务", action: #selector(newTask), keyEquivalent: "n").target = self
         file.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")

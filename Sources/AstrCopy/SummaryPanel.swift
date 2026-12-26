@@ -10,7 +10,7 @@ final class SummaryPanel: NSPanel {
         super
             .init(
                 contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        title = "SafeCopy 任务摘要"
+        title = "AstrCopy 任务摘要"
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
         isOpaque = false

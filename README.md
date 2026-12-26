@@ -1,10 +1,12 @@
-# SafeCopy
+<img src="docs/images/icon.png" width="112" alt="AstrCopy">
 
-在 Finder 里选中文件，右键打开 **服务 → SafeCopy…**，把目标文件夹拖到窗口上方，点「开始复制」。大文件中断后能复用已写好的部分，完成后可在应用内复查目标或导出 SHA-256 清单。
+# AstrCopy
 
-**0.3.0 beta 1** · macOS 14+ · SwiftUI 与 AppKit · 中文界面 · [MIT](LICENSE)
+在 Finder 里选中文件，右键打开 **服务 → AstrCopy…**，把目标文件夹拖到窗口上方，点「开始复制」。大文件中断后能复用已写好的部分，完成后可在应用内复查目标或导出 SHA-256 清单。
 
-[下载预发布版](https://github.com/KKKKeybird/SafeCopy/releases/tag/v0.3.0-beta.1) · [变更记录](CHANGELOG.md) · [反馈问题](https://github.com/KKKKeybird/SafeCopy/issues)
+**0.4.0 beta 1** · macOS 14+ · SwiftUI 与 AppKit · 中文界面 · [MIT](LICENSE)
+
+[下载预发布版](https://github.com/KKKKeybird/AstrCopy/releases/tag/v0.4.0-beta.1) · [变更记录](CHANGELOG.md) · [反馈问题](https://github.com/KKKKeybird/AstrCopy/issues)
 
 > 本版支持 Apple Silicon 和 Intel。DMG 和 ZIP 均为临时签名，尚无 Developer ID 签名或 Apple 公证。macOS 可能阻止直接打开，开发者也可以[从源码构建](#从源码构建)。
 
@@ -19,7 +21,15 @@
 
 ## 开始使用
 
-将 SafeCopy.app 放在应用程序目录，启动一次。可以在 Finder 中右键选中项，从「服务」进入，或直接打开应用。菜单未出现时，在系统设置的「键盘 → 键盘快捷键 → 服务」中检查 SafeCopy。也可以直接拖文件到窗口。
+通过 Homebrew 安装，也可以下载预发布版后将 AstrCopy.app 放入应用程序目录。
+
+```sh
+brew install --cask KKKKeybird/tap/astrcopy
+```
+
+升级前退出应用，然后运行 `brew upgrade --cask KKKKeybird/tap/astrcopy`。从 SafeCopy 迁移时请先退出旧版，保留任务目录和目标位置的隐藏分片。AstrCopy 沿用原来的应用标识、历史和断点，打开后可手动继续。请勿同时运行两个版本。
+
+启动一次 AstrCopy。可以在 Finder 中右键选中项，从「服务」进入，或直接打开应用。菜单未出现时，在系统设置的「键盘 → 键盘快捷键 → 服务」中检查 AstrCopy。也可以直接拖文件到窗口。
 
 1. **添加来源。** 「来源」一行或文件清单都可以接收多个文件和文件夹。点击「移出」只修改本次清单。
 2. **选择目标。** 直接把一个文件夹拖到「目标」一行，可再次拖入更换。也可以浏览或选最近位置。选择目标不会开始传输。
@@ -89,7 +99,7 @@
 在「查看明细 → 导出」选择 JSON 或 SHA-256。JSON 包含完整路径、文件状态和错误，分享前先检查隐私。校验清单只包含已校验文件，使用相对路径。在目标文件夹中执行以下命令即可核对。
 
 ```sh
-shasum -a 256 -c "/path/to/SafeCopy.sha256"
+shasum -a 256 -c "/path/to/AstrCopy.sha256"
 ```
 
 导出时请选择本地支持排他改名的目录和新文件名。文件名含换行、回车或反斜杠时请用 JSON。

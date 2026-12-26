@@ -38,7 +38,7 @@ struct SourceList: View {
                         Image(systemName: "square.and.arrow.down.on.square").font(.largeTitle)
                             .foregroundStyle(.blue)
                         Text("拖入要复制的文件或文件夹").font(.headline)
-                        Text("也可以在 Finder 中选择项目，右键打开「服务」里的 SafeCopy…")
+                        Text("也可以在 Finder 中选择项目，右键打开「服务」里的 AstrCopy…")
                             .foregroundStyle(.secondary).font(.callout)
                     }
                     .allowsHitTesting(false)

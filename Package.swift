@@ -2,10 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "SafeCopy",
+    name: "AstrCopy",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "SafeCopy"),
-        .testTarget(name: "SafeCopyTests", dependencies: ["SafeCopy"]),
+        .executableTarget(name: "AstrCopy"),
+        .testTarget(name: "AstrCopyTests", dependencies: ["AstrCopy"]),
     ]
 )

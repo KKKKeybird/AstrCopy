@@ -84,7 +84,7 @@ struct ReportView: View {
         let panel = NSSavePanel()
         panel.allowedContentTypes = format == .json ? [.json] : [UTType(filenameExtension: "sha256") ?? .data]
         panel.nameFieldStringValue =
-            "SafeCopy-" + String(job.id.uuidString.prefix(8)) + (format == .json ? ".json" : ".sha256")
+            "AstrCopy-" + String(job.id.uuidString.prefix(8)) + (format == .json ? ".json" : ".sha256")
         panel.message =
             format == .json
             ? "报告包含完整文件路径。请选择一个新的文件名。"

@@ -14,24 +14,24 @@ case "$work" in
 esac
 export TMPDIR="$work" CLANG_MODULE_CACHE_PATH="$work/clang" SWIFT_MODULECACHE_PATH="$work/modules"
 configuration=${CONFIGURATION:-release}
-app="$work/SafeCopy.app"
+app="$work/AstrCopy.app"
 archs=(--arch "$(uname -m)")
 if [[ "${UNIVERSAL:-1}" == 1 ]]; then archs=(--arch arm64 --arch x86_64); fi
 flags=(-c "$configuration" "${archs[@]}" --scratch-path "$work/build")
 swift build "${flags[@]}" -j "${BUILD_JOBS:-3}"
 bin=$(swift build "${flags[@]}" --show-bin-path)
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-install -m 755 "$bin/SafeCopy" "$app/Contents/MacOS/SafeCopy"
+install -m 755 "$bin/AstrCopy" "$app/Contents/MacOS/AstrCopy"
 # SwiftPM emits a debug map with absolute source and object paths.
 # Remove it before signing either slice of a release build.
 if [[ "$configuration" == release ]]; then
-    xcrun strip -S "$app/Contents/MacOS/SafeCopy"
+    xcrun strip -S "$app/Contents/MacOS/AstrCopy"
 fi
 cp Resources/Info.plist "$app/Contents/Info.plist"
 cp LICENSE "$app/Contents/Resources/LICENSE.txt"
 plutil -lint "$app/Contents/Info.plist"
-xcrun swift -module-cache-path "$work/modules" scripts/AppIcon.swift "$work/SafeCopy.iconset"
-iconutil -c icns "$work/SafeCopy.iconset" -o "$app/Contents/Resources/SafeCopy.icns"
+xcrun swift -module-cache-path "$work/modules" scripts/AppIcon.swift "$work/AstrCopy.iconset"
+iconutil -c icns "$work/AstrCopy.iconset" -o "$app/Contents/Resources/AstrCopy.icns"
 identity=${SIGN_IDENTITY:--}
 if [[ "$identity" == "-" ]]; then
     codesign --force --sign - --options runtime "$app"
@@ -40,7 +40,7 @@ else
 fi
 codesign --verify --deep --strict --verbose=2 "$app"
 if [[ "${UNIVERSAL:-1}" == 1 ]]; then
-    arch_list=" $(lipo -archs "$app/Contents/MacOS/SafeCopy") "
+    arch_list=" $(lipo -archs "$app/Contents/MacOS/AstrCopy") "
     [[ "$arch_list" == *" arm64 "* && "$arch_list" == *" x86_64 "* ]] || {
         echo "Incomplete universal binary: $arch_list" >&2
         exit 1

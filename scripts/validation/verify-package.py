@@ -20,18 +20,19 @@ def inspect(app):
     contents = app / "Contents"
     info = plistlib.loads((contents / "Info.plist").read_bytes())
     checked(info["CFBundleIdentifier"] == "top.keybird.SafeCopy", "wrong bundle identifier")
-    checked(info["CFBundleExecutable"] == "SafeCopy", "missing entry point")
-    checked(any(s.get("NSMessage") == "prepareCopy" and "public.file-url" in s["NSSendTypes"]
+    checked(info["CFBundleExecutable"] == "AstrCopy", "missing entry point")
+    checked(any(s.get("NSMenuItem", {}).get("default") == "AstrCopy…" and s.get("NSPortName") == "AstrCopy"
+                and s.get("NSMessage") == "prepareCopy" and "public.file-url" in s["NSSendTypes"]
                 for s in info["NSServices"]), "missing Finder service")
     checked(info["LSMinimumSystemVersion"] == "14.0", "unexpected deployment target")
-    exe = contents / "MacOS/SafeCopy"
+    exe = contents / "MacOS/AstrCopy"
     checked(os.access(exe, os.X_OK), "missing executable bit")
     binary = exe.read_bytes()
     checked(b"/Users/" not in binary and b"/private/tmp/safecopy-" not in binary,
             "local source or build path in package")
     archs = subprocess.check_output(["lipo", "-archs", exe], text=True).split()
     checked(set(archs) == {"arm64", "x86_64"}, "expected Apple Silicon and Intel")
-    for name in ("LICENSE.txt", "SafeCopy.icns"):
+    for name in ("LICENSE.txt", "AstrCopy.icns"):
         checked((contents / "Resources" / name).is_file(), "missing " + name)
     files = {}
     for entry in contents.rglob("*"):
@@ -45,13 +46,13 @@ def verify(zip_path, dmg_path):
     mount = root / "dmg"
     try:
         subprocess.run(["ditto", "-x", "-k", zip_path, root / "zip"], check=True)
-        reference = inspect(root / "zip/SafeCopy.app")
+        reference = inspect(root / "zip/AstrCopy.app")
         subprocess.run(["hdiutil", "verify", "-quiet", dmg_path], check=True)
         subprocess.run(["hdiutil", "attach", "-quiet", "-nobrowse", "-noautoopen", "-readonly",
                         "-mountpoint", mount, dmg_path], check=True)
         checked(mount.is_mount(), "DMG failed to mount")
         checked(os.readlink(mount / "Applications") == "/Applications", "invalid Applications link")
-        checked(reference == inspect(mount / "SafeCopy.app"), "app files differ between archive formats")
+        checked(reference == inspect(mount / "AstrCopy.app"), "app files differ between archive formats")
     finally:
         if mount.is_mount():
             subprocess.run(["hdiutil", "detach", "-quiet", mount], check=True)
@@ -62,5 +63,5 @@ def verify(zip_path, dmg_path):
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
-        raise SystemExit("Usage: verify-package.py SafeCopy.zip SafeCopy.dmg")
+        raise SystemExit("Usage: verify-package.py AstrCopy.zip AstrCopy.dmg")
     verify(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())

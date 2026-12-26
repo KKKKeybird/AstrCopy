@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import SafeCopy
+@testable import AstrCopy
 
 struct TargetReviewTests {
     @Test func readsOnlyCompletedTargetsEvenWhenSourceIsGone() async throws {

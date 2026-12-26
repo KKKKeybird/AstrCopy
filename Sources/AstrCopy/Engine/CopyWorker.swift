@@ -99,7 +99,7 @@ final class CopyWorker {
             }),
             !(job.destination.path + "/").hasPrefix(internalPath)
         else {
-            throw CopyIssue("来源或目标与 SafeCopy 任务记录目录重叠，请另选文件夹。")
+            throw CopyIssue("来源或目标与 AstrCopy 任务记录目录重叠，请另选文件夹。")
         }
         try job.save(in: storage)
         let current = try Locations.read(job)
@@ -233,7 +233,7 @@ final class CopyWorker {
         guard activity == nil else { return }
         let options: ProcessInfo.ActivityOptions =
             job.stayAwake ? .userInitiated : .userInitiatedAllowingIdleSystemSleep
-        activity = ProcessInfo.processInfo.beginActivity(options: options, reason: "SafeCopy 文件传输")
+        activity = ProcessInfo.processInfo.beginActivity(options: options, reason: "AstrCopy 文件传输")
     }
 
     func activityOff() {

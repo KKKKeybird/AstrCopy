@@ -53,7 +53,7 @@ struct Previews {
         let window = PreviewWindow(
             contentRect: NSRect(x: 0, y: 0, width: 940, height: 590),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "SafeCopy"
+        window.title = "AstrCopy"
         let host = NSHostingView(rootView: WorkspaceView(board: board))
         window.contentView = host
         window.setContentSize(NSSize(width: 940, height: 590))

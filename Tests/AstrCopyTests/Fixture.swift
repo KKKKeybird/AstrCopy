@@ -1,6 +1,6 @@
 import Foundation
 
-@testable import SafeCopy
+@testable import AstrCopy
 
 final class Fixture: Sendable {
     let root: URL

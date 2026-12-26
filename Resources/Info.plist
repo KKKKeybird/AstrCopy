@@ -5,11 +5,11 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>zh-Hans</string>
 	<key>CFBundleDisplayName</key>
-	<string>SafeCopy</string>
+	<string>AstrCopy</string>
 	<key>CFBundleExecutable</key>
-	<string>SafeCopy</string>
+	<string>AstrCopy</string>
 	<key>CFBundleIconFile</key>
-	<string>SafeCopy</string>
+	<string>AstrCopy</string>
 	<key>CFBundleIdentifier</key>
 	<string>top.keybird.SafeCopy</string>
 	<key>CFBundleInfoDictionaryVersion</key>
@@ -19,13 +19,13 @@
 		<string>zh-Hans</string>
 	</array>
 	<key>CFBundleName</key>
-	<string>SafeCopy</string>
+	<string>AstrCopy</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.3.0</string>
+	<string>0.4.0</string>
 	<key>CFBundleVersion</key>
-	<string>30</string>
+	<string>40</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
@@ -33,7 +33,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>© 2026 SafeCopy contributors · MIT License</string>
+	<string>© 2026 AstrCopy contributors · MIT License</string>
 	<key>NSNetworkVolumesUsageDescription</key>
 	<string>读取或写入你为复制任务选择的网络共享。</string>
 	<key>NSPrincipalClass</key>
@@ -46,12 +46,12 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>SafeCopy…</string>
+				<string>AstrCopy…</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>prepareCopy</string>
 			<key>NSPortName</key>
-			<string>SafeCopy</string>
+			<string>AstrCopy</string>
 			<key>NSRequiredContext</key>
 			<dict/>
 			<key>NSSendTypes</key>

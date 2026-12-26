@@ -18,12 +18,12 @@ case "$mode" in
     *) echo "Usage: $0 [--local|--notarize]" >&2; exit 2 ;;
 esac
 version=$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)
-label="SafeCopy-$version-beta.1-$suffix"
+label="AstrCopy-$version-beta.1-$suffix"
 out="$PWD/releases/$label"
 if [[ -e "$out" ]]; then echo "Destination already exists: $out" >&2; exit 1; fi
 export TMPDIR="$work" UNIVERSAL=1 CONFIGURATION=release SAFECOPY_BUILD_DIR="$work"
 scripts/build.sh
-app="$work/SafeCopy.app"
+app="$work/AstrCopy.app"
 zip="$work/$label.zip"
 dmg="$work/$label.dmg"
 if [[ "$mode" == --notarize ]]; then
@@ -35,9 +35,9 @@ if [[ "$mode" == --notarize ]]; then
 fi
 ditto -c -k --keepParent --sequesterRsrc "$app" "$zip"
 mkdir -p "$work/image"
-ditto "$app" "$work/image/SafeCopy.app"
+ditto "$app" "$work/image/AstrCopy.app"
 ln -s /Applications "$work/image/Applications"
-hdiutil create -quiet -format UDZO -fs HFS+ -volname SafeCopy -srcfolder "$work/image" "$dmg"
+hdiutil create -quiet -format UDZO -fs HFS+ -volname AstrCopy -srcfolder "$work/image" "$dmg"
 if [[ "$mode" == --notarize ]]; then
     codesign --force --timestamp --sign "$SIGN_IDENTITY" "$dmg"
     xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY_PROFILE" --wait

@@ -1,4 +1,4 @@
-# SafeCopy 开发路线
+# AstrCopy 开发路线
 
 [当前用法](../README.md) · [交互与选型调研](research.md) · [验证记录](validation.md)
 

@@ -1,4 +1,4 @@
-# SafeCopy 调研与实验记录
+# AstrCopy 调研与实验记录
 
 2026-12-26 · [开发计划](roadmap.md) · [当前实现的实测结果](validation.md)
 
@@ -8,13 +8,13 @@
 
 ## 0.2 的交互调整
 
-参考 [TeraCopy 侧栏](https://support.codesector.com/en/articles/9902488-sidebar)、[同名文件处理](https://support.codesector.com/en/articles/8789948-file-replace-dialog)和[工具栏](https://support.codesector.com/en/articles/9902525-toolbar)，将运行任务与历史合并到同一侧栏，增加按时间和大小处理冲突、重新扫描。SafeCopy 的任务并发上限、交换前校验、保留旧版与移动二次确认由本项目自行设计。下文保留早期选型记录。
+参考 [TeraCopy 侧栏](https://support.codesector.com/en/articles/9902488-sidebar)、[同名文件处理](https://support.codesector.com/en/articles/8789948-file-replace-dialog)和[工具栏](https://support.codesector.com/en/articles/9902525-toolbar)，将运行任务与历史合并到同一侧栏，增加按时间和大小处理冲突、重新扫描。AstrCopy 的任务并发上限、交换前校验、保留旧版与移动二次确认由本项目自行设计。下文保留早期选型记录。
 
 ## Windows 版 TeraCopy 的窗口逻辑
 
 这里研究的是 Explorer 右键新建清单的路径。依据 Code Sector 的 Windows 帮助、产品页和 [3.17 界面截图](https://cellphones.com.vn/sforum/teracopy)。未在 Windows 上运行客户端，版本间按钮位置可能有差异。
 
-| 环节 | Windows 版的处理 | SafeCopy 的选择 |
+| 环节 | Windows 版的处理 | AstrCopy 的选择 |
 |---|---|---|
 | [右键入口](https://support.codesector.com/en/articles/8789942-copying-and-verifying-files) | 右键选中项创建文件清单。官方示例中可先按 Copy 或 Move 再选目标。另有接管拖放和复制粘贴的流程 | 只取选中项入口。按本项目要求，把开始放在选目标和配置之后 |
 | [主窗口](https://support.codesector.com/en/articles/8789947-main-screen)和[操作面板](https://support.codesector.com/en/articles/9902442-operation-panel) | 准备和完成时有操作面板，传输时换成进度面板。来源、目标、文件数量和空间都能快速查看 | 同一个窗口换阶段，保留文件清单和当前选中行。避免连续弹窗 |
@@ -44,11 +44,11 @@
 
 下表来自公开说明，未做竞品实机可靠性排名。
 
-| 参照 | 已有能力 | 对 SafeCopy 的启发 |
+| 参照 | 已有能力 | 对 AstrCopy 的启发 |
 |---|---|---|
 | [Finder](https://www.macrumors.com/how-to/pause-copying-file-resume-it-later-monterey/) | 用户中止部分复制时可以保留副本，稍后继续 | 普通暂停就能续传已不足以体现差异。重点测强退、重挂和校验结果 |
 | [TeraCopy for Mac](https://codesector.com/teracopy-for-mac) | 读取 Finder 打开的目录、快捷键、复制后哈希、导出清单 | 把目标目录选择放在 Finder 操作附近 |
-| [Copyr](https://twoplus11.com/copyr/) | 厂商说明包含文件内续传、等盘、临时文件、校验、队列和报告，移动按文件校验后删除 | 最接近的体验参照。SafeCopy 可以让整批源文件保留到全批确认，并公开故障测试 |
+| [Copyr](https://twoplus11.com/copyr/) | 厂商说明包含文件内续传、等盘、临时文件、校验、队列和报告，移动按文件校验后删除 | 最接近的体验参照。AstrCopy 可以让整批源文件保留到全批确认，并公开故障测试 |
 | [RapidCopy](https://apps.apple.com/us/app/rapidcopy/id975974524?mt=12) | 差异复制、单独校验、日志、文件名处理 | 将独立校验做成可复用功能 |
 | [RsyncUI](https://github.com/rsyncOSX/RsyncUI) | 用 SwiftUI 管理 rsync 任务和参数 | 已有成熟的 rsync 管理方案。新项目优先缩短一次性迁移路径 |
 

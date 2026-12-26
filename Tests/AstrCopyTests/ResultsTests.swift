@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import SafeCopy
+@testable import AstrCopy
 
 struct ResultsTests {
     @Test func paginationAndExport() async throws {

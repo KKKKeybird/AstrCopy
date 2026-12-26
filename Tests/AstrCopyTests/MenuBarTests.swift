@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import Testing
 
-@testable import SafeCopy
+@testable import AstrCopy
 
 @MainActor
 struct MenuBarTests {
