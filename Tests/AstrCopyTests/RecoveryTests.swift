@@ -214,3 +214,32 @@ extension RecoveryTests {
         #expect(try Data(contentsOf: existing) == Data([89]))
     }
 }
+
+extension RecoveryTests {
+    @Test func readOnlyFileCanBePublishedAfterNameRace() async throws {
+        let fx = try Fixture()
+        let source = try fx.file("read-only.txt", CopyWorker.blockSize + 128)
+        try Disk.check(chmod(source.path, 0o444))
+        var task = fx.job([source])
+        task.keepPermissions = true
+        let other = fx.target.appending(path: "read-only.txt")
+        let simultaneous = Data("另一程序".utf8)
+        let first = try await CopyWorker.run(
+            task, storage: fx.store,
+            report: { info in
+                if info.stage == "正在复制" && info.written == CopyWorker.blockSize {
+                    do { try simultaneous.write(to: other, options: .withoutOverwriting) } catch {
+                        Issue.record(error)
+                    }
+                }
+            })
+        #expect(first.failures == 1)
+        let next = try await CopyWorker.run(task, storage: fx.store, ask: { _ in .keep })
+        #expect(next.failures == 0, "\(next.messages)")
+        #expect(next.complete == 1 && next.written == 0)
+        let copy = fx.target.appending(path: "read-only 2.txt")
+        #expect(try Data(contentsOf: other) == simultaneous)
+        #expect(try Data(contentsOf: copy) == Data(contentsOf: source))
+        #expect(try Disk.info(copy).st_mode & 0o777 == 0o444)
+    }
+}

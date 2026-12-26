@@ -54,6 +54,7 @@ final class CopyWorker {
     private var snapshotTime = Date.distantPast
     private var activity: NSObjectProtocol?
     var progress = ProgressInfo()
+    var skipReason = "已跳过重名项目"
 
     private init(
         job: Transfer, locations: Locations, journal: Journal, interval: TimeInterval, ask: @escaping Ask,
@@ -65,6 +66,7 @@ final class CopyWorker {
         self.ask = ask
         self.report = report
         self.interval = interval
+        progress.verification = job.verificationMode
         limiter = RateLimiter(mebibytes: job.limitMiB)
     }
 
@@ -242,24 +244,26 @@ final class CopyWorker {
     }
 
     func record(
-        _ item: PlanItem, _ status: ResultRow.Status, _ message: String, at url: URL? = nil, hash: String? = nil
+        _ item: PlanItem, _ status: ResultRow.Status, _ message: String, at url: URL? = nil, hash: String? = nil,
+        action: ResultRow.Action? = nil, reused: Int64? = nil
     ) throws {
         let row = ResultRow(
             id: item.id, source: item.url.path, target: url?.path, size: item.bytes,
-            status: status, message: message, sha256: hash)
+            status: status, message: message, sha256: hash,
+            action: action ?? (status == .failed ? .failed : .skipped),
+            verification: job.verificationMode, completedAt: .now, reusedBytes: reused)
         try journal.record(row)
         switch status {
         case .failed: progress.failures += 1
         case .skipped:
             progress.skipped += 1
             progress.skippedBytes += item.bytes
-        case .copied: progress.complete += 1
+        case .copied, .unchecked, .sizeOnly: progress.complete += 1
         }
-        if status != .copied, progress.messages.count < 100 {
+        if status == .skipped || status == .failed, progress.messages.count < 100 {
             progress.messages.append(item.url.path + " · " + message)
         }
-        if progress.recent.count >= 15 { progress.recent.removeFirst() }
-        progress.recent.append(row)
+        progress.include(row)
         send()
     }
 }

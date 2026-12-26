@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// A completed strict transfer grants no permission to remove anything.
+/// A completed transfer grants no permission to remove anything.
 /// This separate entry point is invoked only from the confirmation sheet.
 enum MoveFinalizer {
     private struct Pair {
@@ -11,6 +11,7 @@ enum MoveFinalizer {
         let receipt: CopyWorker.Receipt
         let sourceID: FileID
         let targetID: FileID
+        let fullAttributes: Bool
     }
 
     private struct Check: Codable, Equatable {
@@ -38,9 +39,10 @@ enum MoveFinalizer {
         let job = saved.job
         var result = saved.result
         guard job.id == request.id, job.sources == request.sources, job.destination == request.destination,
-            job.move == true, job.strict, result.moveState == .pending,
+            job.move == true, job.verificationMode == request.verificationMode,
+            job.verificationMode == (result.verification ?? .strict), result.moveState == .pending,
             result.failures == 0, result.skipped == 0, result.complete == result.count,
-            result.verified == result.total,
+            result.verified == (job.verificationMode.readsContent ? result.total : 0),
             let endpoints = job.locations
         else { throw CopyIssue("没有可确认的完整移动任务。") }
         let db = try Journal(job.url(in: storage, suffix: ".sqlite"))
@@ -100,7 +102,8 @@ enum MoveFinalizer {
                     let pair = Pair(
                         item: row, source: source, target: target, receipt: receipt,
                         sourceID: row.stamp.id.mounted(on: current.sources[root].root.device),
-                        targetID: created.mounted(on: current.target.root.device))
+                        targetID: created.mounted(on: current.target.root.device),
+                        fullAttributes: job.keepXattrs != false)
                     guard pair.sourceID != pair.targetID else { throw CopyIssue("来源与目标是同一文件") }
                     if row.folder {
                         try checkDirectory(pair, unmodified: true)
@@ -112,7 +115,7 @@ enum MoveFinalizer {
                             result.removedSources = files
                             if files == 1 { report("已清理 1 个来源文件") }
                         } else {
-                            try verify(pair, db: db)
+                            try verify(pair, db: db, mode: job.verificationMode)
                         }
                     }
                     cursor = row.id
@@ -152,22 +155,32 @@ enum MoveFinalizer {
         guard FileID(s) == pair.sourceID, try FileID(Disk.info(dst)) == pair.targetID,
             !unmodified || Fingerprint(s) == pair.item.stamp.mounted(on: pair.sourceID.device)
         else { throw CopyIssue("目录已变化 · " + pair.source.path) }
-        try Metadata.verifyImportantAttributes(from: src, to: dst)
+        try Metadata.verifyImportantAttributes(from: src, to: dst, full: pair.fullAttributes)
     }
 
-    private static func verify(_ pair: Pair, db: Journal) throws {
-        guard let record = try db.priorResult(pair.item.id), record.status == .copied,
-            let digest = record.sha256, digest == pair.receipt.sha256,
+    private static func verify(_ pair: Pair, db: Journal, mode: Verification) throws {
+        guard let record = try db.priorResult(pair.item.id), record.status == mode.status,
+            (record.verification ?? .strict) == mode, record.size == pair.item.bytes,
             record.target == pair.target.path, record.source == pair.source.path
         else { throw CopyIssue("找不到对应的校验记录") }
         try withFiles(pair) { src, dst, check in
+            guard check.source.size == check.target.size, check.source.size == pair.item.bytes else {
+                throw CopyIssue("目标文件大小已改变")
+            }
+            if !mode.readsContent {
+                try db.put("checked/" + pair.item.key, check)
+                return
+            }
+            guard let digest = record.sha256, digest == pair.receipt.sha256 else {
+                throw CopyIssue("缺少一致的内容校验记录")
+            }
             var offset: Int64 = 0
             var hash = SHA256()
             while offset < pair.item.bytes {
                 try Task.checkCancellation()
                 let size = Int(min(Int64(CopyWorker.blockSize), pair.item.bytes - offset))
-                let data = try Disk.read(src, at: offset, count: size)
-                guard try data == Disk.read(dst, at: offset, count: size) else {
+                let data = try Disk.read(dst, at: offset, count: size)
+                if mode == .strict, try data != Disk.read(src, at: offset, count: size) {
                     throw CopyIssue("两端内容不同 · " + pair.source.path)
                 }
                 hash.update(data: data)
@@ -196,7 +209,7 @@ enum MoveFinalizer {
             Fingerprint(t) == pair.receipt.published?.mounted(on: pair.targetID.device),
             FileID(t) == pair.targetID
         else { throw CopyIssue("文件状态或链接数量已变化 · " + pair.source.path) }
-        try Metadata.verifyImportantAttributes(from: src, to: dst)
+        try Metadata.verifyImportantAttributes(from: src, to: dst, full: pair.fullAttributes)
         try body(src, dst, Check(s, t))
     }
 
@@ -225,7 +238,9 @@ enum MoveFinalizer {
             try db.record(
                 ResultRow(
                     id: prior.id, source: prior.source, target: prior.target, size: prior.size,
-                    status: prior.status, message: prior.message + " · 已移除来源", sha256: prior.sha256))
+                    status: prior.status, message: prior.message + " · 已移除来源", sha256: prior.sha256,
+                    action: prior.action, verification: prior.verification, completedAt: prior.completedAt,
+                    reusedBytes: prior.reusedBytes, sourceRemoved: true))
         }
     }
 }

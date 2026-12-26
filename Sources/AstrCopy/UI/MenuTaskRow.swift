@@ -49,5 +49,11 @@ struct MenuTaskRow: View {
             }
         }
         .frame(height: 80)
+        .contextMenu {
+            Button("按原设置新建") { board.repeatTask(session) }
+            if [.running, .paused, .queued, .waiting, .failed].contains(session.state) {
+                Button("取消任务…") { board.requestCancellation(session) }
+            }
+        }
     }
 }

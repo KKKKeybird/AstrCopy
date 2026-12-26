@@ -5,53 +5,64 @@ struct SourceList: View {
     @State private var selection: Set<URL> = []
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack {
-                Text("文件清单").fontWeight(.medium)
-                if !session.sources.isEmpty { Text("\(session.sources.count) 项").foregroundStyle(.secondary) }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 14) {
+                Image(
+                    systemName: session.sources.count == 1
+                        ? Display.icon(for: session.sources[0]) : "doc.on.doc.fill"
+                )
+                .font(.system(size: 30)).foregroundStyle(.tint).frame(width: 44)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("来源").font(.callout).foregroundStyle(.secondary)
+                    Text(session.sources.isEmpty ? "拖入文件或文件夹" : session.title)
+                        .font(.headline).lineLimit(1).truncationMode(.middle).help(session.title)
+                    if !session.sources.isEmpty {
+                        Text(session.sourceDescription).foregroundStyle(.secondary).lineLimit(1)
+                            .truncationMode(.middle).help(session.sourceDescription).textSelection(.enabled)
+                    }
+                }
                 Spacer()
-                Button("添加…", systemImage: "plus") { session.openPicker(destination: false) }
-                    .keyboardShortcut("o")
-                Button("移出", systemImage: "minus", action: removeSelected)
-                    .disabled(selection.isEmpty)
-                    .help("从清单移出，不会删除原文件")
-            }
-            .controlSize(.small)
-            List(session.sources, id: \.self, selection: $selection) { url in
-                HStack(spacing: 10) {
-                    Image(systemName: Display.icon(for: url)).frame(width: 18).foregroundStyle(.blue)
-                    Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle).help(url.path)
-                    Spacer()
-                    if let size = session.sizes[url] {
-                        Text(Display.bytes(size)).monospacedDigit().foregroundStyle(.secondary)
-                    }
+                if session.checkingSources {
+                    ProgressView().controlSize(.small)
+                } else if let size = session.sourceBytes {
+                    Text(Display.bytes(size)).foregroundStyle(.secondary).monospacedDigit()
+                        .help("\(session.fileCount) 个文件")
                 }
-                .padding(.vertical, 2)
-                .tag(url)
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .onDeleteCommand(perform: removeSelected)
-            .overlay {
-                if session.sources.isEmpty {
-                    VStack(spacing: 9) {
-                        Image(systemName: "square.and.arrow.down.on.square").font(.largeTitle)
-                            .foregroundStyle(.blue)
-                        Text("拖入要复制的文件或文件夹").font(.headline)
-                        Text("也可以在 Finder 中选择项目，右键打开「服务」里的 AstrCopy…")
-                            .foregroundStyle(.secondary).font(.callout)
+                if !session.sources.isEmpty {
+                    Button("移出", systemImage: "minus.circle") {
+                        if session.sources.count == 1 {
+                            session.remove(Set(session.sources))
+                        } else {
+                            session.remove(selection)
+                        }
+                        selection.removeAll()
                     }
-                    .allowsHitTesting(false)
+                    .disabled(session.sources.count > 1 && selection.isEmpty)
+                    .buttonStyle(.borderless).labelStyle(.iconOnly).help("从清单移出，不删除原文件")
+                }
+                Button("添加…", systemImage: "plus") { session.openPicker(destination: false) }.keyboardShortcut("o")
+            }
+            .padding(.vertical, 7)
+            if session.sources.count > 1 {
+                List(session.sources, id: \.self, selection: $selection) { url in
+                    HStack {
+                        Label(url.lastPathComponent, systemImage: Display.icon(for: url)).lineLimit(1)
+                            .truncationMode(.middle).help(url.path)
+                        Spacer()
+                        if let size = session.sizes[url] {
+                            Text(Display.bytes(size)).foregroundStyle(.secondary).monospacedDigit()
+                        }
+                    }
+                    .tag(url)
+                }
+                .listStyle(.inset).scrollContentBackground(.hidden)
+                .frame(height: CGFloat(min(6, session.sources.count)) * 29 + 10)
+                .onDeleteCommand {
+                    session.remove(selection)
+                    selection.removeAll()
                 }
             }
-            .clipShape(.rect(cornerRadius: 10))
-            .panelBackground()
-            .modifier(DropReceivers(session: session, destination: false))
         }
-    }
-
-    private func removeSelected() {
-        session.remove(selection)
-        selection.removeAll()
+        .modifier(DropReceivers(session: session, destination: false))
     }
 }

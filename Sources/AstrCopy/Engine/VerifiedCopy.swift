@@ -23,7 +23,10 @@ extension CopyWorker {
             try finishExchange(entry, dir: dir)
             let prior = try journal.priorResult(itemID)
             progress.reused += expected.size
-            if options.strict || prior?.status != .copied || entry.sha256 == nil {
+            if !options.verificationMode.readsContent {
+                guard final.st_size == expected.size else { throw CopyIssue("目标大小不一致") }
+                entry.sha256 = nil
+            } else if options.strict || prior?.status != .copied || entry.sha256 == nil {
                 let fd = openat(dir, entry.name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
                 try Disk.check(fd)
                 defer { close(fd) }
@@ -42,7 +45,11 @@ extension CopyWorker {
         let name = direct ? entry.name : entry.temporary
         // If the volume cannot perform an exclusive rename, explicit compatible
         // mode uses exclusive creation and append-only writes. Never truncate.
-        let flags = O_RDWR | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK | (direct ? O_APPEND : 0)
+        // A name collision can leave an already sealed, read-only staging
+        // file. Recheck the receipt and blocks without making it writable.
+        let sealed = !fresh && !direct && options.keepPermissions == true && entry.published != nil
+        let readOnly = try sealed && (Disk.info(src).st_mode & 0o200 == 0)
+        let flags = (readOnly ? O_RDONLY : O_RDWR) | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK | (direct ? O_APPEND : 0)
         let fd = openat(dir, name, flags | (fresh ? O_CREAT | O_EXCL : 0), 0o600)
         try Disk.check(fd)
         var closed = false
@@ -60,17 +67,34 @@ extension CopyWorker {
             throw CopyIssue("未完成的文件已被替换，已停止写入")
         }
 
+        if readOnly {
+            guard Fingerprint(initial) == entry.published, initial.st_size == expected.size,
+                initial.st_mode & 0o777 == (try Disk.info(src)).st_mode & 0o777
+            else { throw CopyIssue("只读暂存文件已变化，未提交") }
+            try Metadata.verifyImportantAttributes(from: src, to: fd, full: options.keepXattrs != false)
+        }
         try await writeBlocks(
             src, target: fd, entry: &entry, initial: initial.st_size,
-            fresh: fresh, direct: direct, key: key)
+            fresh: fresh, direct: direct, key: key, readOnly: readOnly)
         try Task.checkCancellation()
-        try Metadata.apply(from: src, to: fd, keepDate: options.keepDate)
-        try Disk.check(fsync(fd))
-        entry.sha256 = try verifyBlocks(src, target: fd, entry: entry, strict: options.strict, direct: direct)
+        if !readOnly {
+            try Metadata.apply(from: src, to: fd, options: options)
+            try Disk.check(fsync(fd))
+        }
+        if options.verificationMode.readsContent {
+            entry.sha256 = try verifyBlocks(
+                src, target: fd, entry: entry, strict: options.strict, direct: direct || readOnly)
+        } else {
+            entry.sha256 = nil
+        }
         try Task.checkCancellation()
         guard try Fingerprint(Disk.info(src)) == expected,
             try Fingerprint(Disk.info(url)) == expected
         else { throw CopyIssue("传输时来源发生变化") }
+        if options.keepPermissions == true && !readOnly {
+            try Metadata.permissions(from: src, to: fd)
+            try Disk.check(fsync(fd))
+        }
         let final = try Disk.info(fd)
         guard final.st_size == expected.size, final.st_nlink == 1,
             let staged = try Disk.at(dir, name), Fingerprint(staged) == Fingerprint(final)
@@ -114,7 +138,7 @@ extension CopyWorker {
 
     private func writeBlocks(
         _ source: Int32, target: Int32, entry: inout Receipt,
-        initial: Int64, fresh: Bool, direct: Bool, key receiptKey: String
+        initial: Int64, fresh: Bool, direct: Bool, key receiptKey: String, readOnly: Bool
     ) async throws {
         var offset: Int64 = 0
         while offset < entry.source.size {
@@ -130,6 +154,7 @@ extension CopyWorker {
             if reuse {
                 progress.reused += length
             } else {
+                guard !readOnly else { throw CopyIssue("只读暂存文件的分块不符，未提交") }
                 progress.stage = "正在复制"
                 try await limiter.beforeReading(bytes: length)
                 let bytes = try Disk.read(source, at: offset, count: Int(length))

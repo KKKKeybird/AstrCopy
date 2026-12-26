@@ -23,6 +23,11 @@ struct Transfer: Codable, Sendable, Identifiable {
     var mergeFolders: Bool?
     var keepPrevious: Bool?
     var strict = false
+    // nil denotes a legacy journal, whose moves always used strict mode.
+    var verification: Verification?
+    var verificationMode: Verification { verification ?? (strict || move == true ? .strict : .standard) }
+    var keepPermissions: Bool?
+    var keepXattrs: Bool?
     // Optional to keep early development journals readable. Only enabled
     // explicitly for destinations without no-replace atomic rename.
     var direct: Bool?
@@ -66,9 +71,9 @@ struct Transfer: Codable, Sendable, Identifiable {
     func pinned() async throws -> Self {
         var copy = try Disk.validate(self)
         if copy.move == true {
-            copy.strict = true
             copy.closeOnSuccess = false
         }
+        copy.strict = copy.verificationMode == .strict
         if direct == true && collision.replaces {
             throw CopyIssue("兼容写入不支持覆盖，请选择询问、跳过或保留两份。")
         }
@@ -109,6 +114,18 @@ struct ProgressInfo: Codable, Sendable {
         case retained = "已保留来源"
     }
     var moveState: MoveState?
+    var endedEarly: Bool?
+    var actionCounts: [String: Int]?
+    var historyTitle: String {
+        if endedEarly == true { return failures > 0 ? "已结束 · 有失败项" : "已提前结束" }
+        return moveState?.rawValue ?? (skipped > 0 ? "有跳过项" : "已完成")
+    }
+    mutating func include(_ row: ResultRow) {
+        if actionCounts == nil { actionCounts = [:] }
+        actionCounts?[row.finalAction.rawValue, default: 0] += 1
+        if recent.count >= 15 { recent.removeFirst() }
+        recent.append(row)
+    }
     var removedSources: Int?
     var stage = "正在扫描"
     var path = ""
@@ -118,6 +135,7 @@ struct ProgressInfo: Codable, Sendable {
     var written: Int64 = 0
     var reused: Int64 = 0
     var verified: Int64 = 0
+    var verification: Verification?
     var skippedBytes: Int64 = 0
     var count = 0
     var complete = 0
@@ -140,6 +158,9 @@ struct ProgressInfo: Codable, Sendable {
     var fraction: Double {
         if stage == "完成" { return 1 }
         guard total > 0 else { return 0 }
+        if verification?.readsContent == false {
+            return min(0.999, Double(written + reused + skippedBytes) / Double(total))
+        }
         return min(
             0.999, (Double(written + reused + skippedBytes) + Double(verified + skippedBytes)) / (Double(total) * 2)
         )
@@ -174,6 +195,8 @@ struct FinishedTransfer: Codable, Identifiable {
 struct ResultRow: Identifiable, Codable, Sendable {
     enum Status: String, CaseIterable, Codable {
         case copied = "已校验"
+        case unchecked = "未校验"
+        case sizeOnly = "大小一致"
         case skipped = "跳过"
         case failed = "失败"
     }
@@ -184,6 +207,26 @@ struct ResultRow: Identifiable, Codable, Sendable {
     let status: Status
     let message: String
     var sha256: String?
+    enum Action: String, Codable, CaseIterable, Sendable {
+        case added = "新增"
+        case replaced = "覆盖"
+        case renamed = "保留两份"
+        case skipped = "跳过"
+        case ignored = "忽略"
+        case failed = "失败"
+        case unknown = "旧版未记录"
+    }
+    var action: Action?
+    var verification: Verification?
+    var completedAt: Date?
+    var reusedBytes: Int64?
+    var sourceRemoved: Bool?
+    var finalAction: Action {
+        if let action { return action }
+        if status == .failed { return .failed }
+        if status == .skipped { return .skipped }
+        return .unknown
+    }
 }
 
 extension Transfer {

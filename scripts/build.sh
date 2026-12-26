@@ -15,15 +15,24 @@ esac
 export TMPDIR="$work" CLANG_MODULE_CACHE_PATH="$work/clang" SWIFT_MODULECACHE_PATH="$work/modules"
 configuration=${CONFIGURATION:-release}
 app="$work/AstrCopy.app"
-archs=(--arch "$(uname -m)")
-if [[ "${UNIVERSAL:-1}" == 1 ]]; then archs=(--arch arm64 --arch x86_64); fi
-flags=(-c "$configuration" "${archs[@]}" --scratch-path "$work/build")
-swift build "${flags[@]}" -j "${BUILD_JOBS:-3}"
-bin=$(swift build "${flags[@]}" --show-bin-path)
+# The Swift Build multi-arch path can stamp the deployment target as the SDK.
+# Link each slice against the actual SDK, with an independent minimum OS.
+sdk=$(xcrun --sdk macosx --show-sdk-path)
+minimum=$(plutil -extract LSMinimumSystemVersion raw Resources/Info.plist)
+archs=("$(uname -m)")
+if [[ "${UNIVERSAL:-1}" == 1 ]]; then archs=(arm64 x86_64); fi
+opts=(-Onone -g)
+if [[ "$configuration" == release ]]; then opts=(-O -whole-module-optimization); fi
+bins=()
+for arch in "${archs[@]}"; do
+    exe="$work/AstrCopy-$arch"
+    xcrun swiftc -target "$arch-apple-macos$minimum" -sdk "$sdk" -swift-version 6 -parse-as-library \
+        -module-name AstrCopy -module-cache-path "$work/modules" -j "${BUILD_JOBS:-3}" "${opts[@]}" \
+        Sources/AstrCopy/*.swift Sources/AstrCopy/{Engine,UI}/*.swift -o "$exe"
+    bins+=("$exe")
+done
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-install -m 755 "$bin/AstrCopy" "$app/Contents/MacOS/AstrCopy"
-# SwiftPM emits a debug map with absolute source and object paths.
-# Remove it before signing either slice of a release build.
+xcrun lipo -create "${bins[@]}" -output "$app/Contents/MacOS/AstrCopy"
 if [[ "$configuration" == release ]]; then
     xcrun strip -S "$app/Contents/MacOS/AstrCopy"
 fi

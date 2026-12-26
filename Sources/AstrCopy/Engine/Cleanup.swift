@@ -4,14 +4,74 @@ import Foundation
 /// cancelled job. Never delete directories or open a source file for writing.
 enum Cleanup {
     @concurrent
-    static func discard(_ job: Transfer, storage: URL, includingPartials: Bool) async throws {
+    static func discard(_ job: Transfer, storage: URL, includingPartials: Bool, archive: Bool = false) async throws
+    {
         let lease = try JobLease(job, storage: storage)
         defer { withExtendedLifetime(lease) {} }
         let database = job.url(in: storage, suffix: ".sqlite")
         if includingPartials, job.direct != true, FileManager.default.fileExists(atPath: database.path) {
             try removePartials(job, database: database)
         }
+        if archive, FileManager.default.fileExists(atPath: database.path) {
+            let db = try Journal(database)
+            if let plan: Inventory = try db.get("inventory") {
+                try archiveLog(job, db: db, plan: plan, storage: storage)
+                try? db.compact()
+                return
+            }
+        }
         try job.forget(in: storage)
+    }
+
+    /// Keep the final result of each attempted file and label the untouched remainder.
+    private static func archiveLog(_ job: Transfer, db: Journal, plan: Inventory, storage: URL) throws {
+        var info = ProgressInfo()
+        info.endedEarly = true
+        info.stage = "已提前结束"
+        info.count = plan.files
+        info.total = plan.bytes
+        info.verification = job.verificationMode
+        var location = PlanLocation()
+        var cursor: Int64 = 0
+        try db.exec("BEGIN IMMEDIATE")
+        do {
+            while cursor < plan.entries {
+                let rows = try db.page(after: cursor)
+                guard !rows.isEmpty else { throw CopyIssue("任务清单不完整") }
+                for item in rows {
+                    let live = try location.resolve(item, sources: job.sources)
+                    cursor = item.id
+                    let row: ResultRow
+                    if let prior = try db.priorResult(item.id) {
+                        row = prior
+                    } else {
+                        if item.folder { continue }
+                        row = ResultRow(
+                            id: item.id, source: live.url.path, target: nil, size: item.bytes, status: .skipped,
+                            message: "任务提前结束，未记录完成结果", action: .ignored, verification: job.verificationMode,
+                            completedAt: .now)
+                        try db.record(row)
+                    }
+                    info.include(row)
+                    switch row.status {
+                    case .failed: info.failures += 1
+                    case .skipped:
+                        info.skipped += 1
+                        info.skippedBytes += row.size
+                    default:
+                        info.complete += 1
+                        info.reused += row.reusedBytes ?? 0
+                        info.written += row.size - (row.reusedBytes ?? 0)
+                        if row.status == .copied { info.verified += row.size }
+                    }
+                }
+            }
+            try db.exec("COMMIT")
+        } catch {
+            try? db.exec("ROLLBACK")
+            throw error
+        }
+        try FinishedTransfer(job: job, result: info, date: .now).save(in: storage)
     }
 
     private static func removePartials(_ job: Transfer, database: URL) throws {

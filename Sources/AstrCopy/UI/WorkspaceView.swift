@@ -2,49 +2,45 @@ import SwiftUI
 
 struct WorkspaceView: View {
     @Bindable var board: Workspace
-
     var body: some View {
-        HStack(spacing: 0) {
-            if board.sidebarVisible {
-                TaskSidebar(board: board)
-                Divider()
+        let session = board.current
+        VStack(spacing: 0) {
+            if let waiting = board.active.first(where: { $0.conflict != nil && $0 !== session }) {
+                Button("处理同名冲突") { board.current = waiting }.padding(.top, 10)
             }
-            VStack(spacing: 14) {
-                HStack {
-                    Button("任务中心", systemImage: "sidebar.left") { board.sidebarVisible.toggle() }
-                        .labelStyle(.iconOnly).help("显示或隐藏任务中心")
-                        .keyboardShortcut("s", modifiers: [.command, .control])
-                    Text(board.current.move ? "移动" : "复制").font(.headline)
-                    if !board.active.isEmpty {
-                        Text("运行中 \(board.active.count) / \(board.parallelism)").foregroundStyle(.secondary)
-                            .monospacedDigit()
+            if session.state == .draft {
+                Form {
+                    Section {
+                        SourceList(session: session)
+                        DestinationRow(session: session, board: board)
                     }
-                    if let waiting = board.active.first(where: { $0.conflict != nil && $0 !== board.current }) {
-                        Button("处理同名冲突") { board.current = waiting }.buttonStyle(.link)
+                    OptionsView(session: session)
+                }
+                .formStyle(.grouped)
+                .id(session.id)
+            } else {
+                VStack(spacing: 16) {
+                    if session.state == .finished, let job = session.pinned {
+                        HStack {
+                            Text(session.title).font(.title3.bold()).lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            Button("按原设置新建", systemImage: "doc.on.doc") { board.repeatTask(session) }
+                            Button("重新扫描", systemImage: "arrow.clockwise") { board.duplicate(job) }
+                        }
                     }
-                    Spacer()
-                    if board.current.state == .finished, let job = board.current.pinned {
-                        Button("重新扫描", systemImage: "arrow.clockwise") { board.duplicate(job) }
-                            .help("复制来源和目标到新草稿，重新检查文件")
-                    }
-                    Button("新建任务", systemImage: "plus") { board.prepare() }.keyboardShortcut("n")
+                    LocationView(session: session, board: board)
+                    StatusView(session: session, storage: board.storage)
                 }
-                .controlSize(.small)
-                LocationView(session: board.current, board: board).id(board.current.id)
-                if board.current.state == .draft {
-                    SourceList(session: board.current).id(board.current.id)
-                    OptionsView(session: board.current)
-                } else {
-                    StatusView(session: board.current, storage: board.storage).id(board.current.id)
-                }
-                if let notice = board.current.notice {
-                    Label(notice, systemImage: "info.circle").foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
-                }
-                SessionFooter(board: board, session: board.current).id(board.current.id)
+                .padding(20).id(session.id)
             }
-            .padding(18)
-            .frame(minWidth: 616, minHeight: 530)
+            if let notice = session.notice {
+                Label(notice, systemImage: "info.circle").foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                    .padding(.horizontal, 20).padding(.vertical, 6)
+            }
+            SessionFooter(board: board, session: session).id(session.id)
+                .padding(.horizontal, 20).padding(.vertical, 14)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

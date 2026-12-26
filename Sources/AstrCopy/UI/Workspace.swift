@@ -10,8 +10,42 @@ final class Workspace {
     var running: Session? { active.first }
     private(set) var parallelism: Int
     private(set) var cleaning: Session?
-    var busy: Bool { !active.isEmpty || cleaning != nil }
-    var sidebarVisible = true
+    var busy: Bool { !active.isEmpty || cleaning != nil || sessions.contains { $0.state == .discarding } }
+    @ObservationIgnored var revealSidebar: (() -> Void)?
+    @ObservationIgnored var openSettings: ((SettingsPage) -> Void)?
+    @ObservationIgnored var playCompletion: (() -> Void)?
+    var lastServiceUse: Date?
+    var defaults: Preferences {
+        didSet {
+            if let encoded = try? JSONEncoder().encode(defaults) {
+                preferences.set(encoded, forKey: Preferences.key)
+            }
+            if !defaults.rememberTargets && oldValue.rememberTargets { clearRecent() }
+            updateBadge()
+            // Only update fields still following the defaults on a pristine draft.
+            if current.state == .draft, current.sources.isEmpty, current.destination == nil,
+                current.pendingDrop == 0, !current.checkingDestination
+            {
+                if current.copyVerification == oldValue.copyVerification {
+                    current.copyVerification = defaults.copyVerification
+                }
+                if current.moveVerification == oldValue.moveVerification {
+                    current.moveVerification = defaults.moveVerification
+                }
+                if current.keepPermissions == oldValue.keepPermissions {
+                    current.keepPermissions = defaults.keepPermissions
+                }
+                if current.keepXattrs == oldValue.keepXattrs { current.keepXattrs = defaults.keepXattrs }
+                if current.collision == oldValue.collision { current.collision = defaults.collision }
+                if current.limitMiB == oldValue.limitMiB { current.limitMiB = defaults.limitMiB }
+                if current.keepDate == oldValue.keepDate { current.keepDate = defaults.keepDate }
+                if current.stayAwake == oldValue.stayAwake { current.stayAwake = defaults.stayAwake }
+                if current.closeOnSuccess == oldValue.closeOnSuccess {
+                    current.closeOnSuccess = defaults.closeOnSuccess
+                }
+            }
+        }
+    }
     var pausedAll = false
     private var queue: [Session] = []
     private var quitting = false
@@ -28,22 +62,32 @@ final class Workspace {
     init(storage: URL = Transfer.storage, preferences: UserDefaults = .standard) {
         self.storage = storage
         self.preferences = preferences
+        let initial = Preferences.load(preferences)
+        defaults = initial
+        lastServiceUse = preferences.object(forKey: "service.lastUsed") as? Date
         let count = preferences.integer(forKey: "parallelism")
         parallelism = (1...4).contains(count) ? count : 2
-        recent = preferences.stringArray(forKey: "recent") ?? []
+        recent = initial.rememberTargets ? (preferences.stringArray(forKey: "recent") ?? []) : []
         history = FinishedTransfer.history(in: storage)
         let pending = Transfer.pending(in: storage).map { Session($0) }
-        current = pending.first ?? Session()
+        current = pending.first ?? initial.draft()
         sessions = pending.isEmpty ? [current] : pending
         for session in pending { session.restoreProgress(in: storage) }
     }
 
+    func receiveService(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        lastServiceUse = .now
+        preferences.set(lastServiceUse, forKey: "service.lastUsed")
+        prepare(urls)
+    }
+
     func prepare(_ urls: [URL] = []) {
         let canReuse =
-            current.state == .draft && current.sources.isEmpty && current.destination == nil
+            !urls.isEmpty && current.state == .draft && current.sources.isEmpty && current.destination == nil
             && !current.checkingDestination && current.pendingDrop == 0
         if !canReuse {
-            current = Session()
+            current = defaults.draft()
             sessions.append(current)
         }
         current.append(urls)
@@ -80,10 +124,12 @@ final class Workspace {
                 }
                 try pinned.save(in: storage)
                 session.pinned = pinned
-                recent.removeAll { $0 == pinned.destination.path }
-                recent.insert(pinned.destination.path, at: 0)
-                recent = Array(recent.prefix(6))
-                preferences.set(recent, forKey: "recent")
+                if defaults.rememberTargets {
+                    recent.removeAll { $0 == pinned.destination.path }
+                    recent.insert(pinned.destination.path, at: 0)
+                    recent = Array(recent.prefix(6))
+                    preferences.set(recent, forKey: "recent")
+                }
                 session.state = .queued
             } catch {
                 queue.removeAll { $0 === session }
@@ -142,11 +188,35 @@ final class Workspace {
         queue.firstIndex(where: { $0 === session }).map { $0 + 1 }
     }
 
+    func repeatTask(_ original: Session) {
+        let draft = defaults.draft()
+        draft.move = original.move
+        draft.copyVerification = original.copyVerification
+        draft.moveVerification = original.moveVerification
+        draft.keepPermissions = original.keepPermissions
+        draft.keepXattrs = original.keepXattrs
+        draft.keepDate = original.keepDate
+        draft.collision = original.collision
+        draft.mergeFolders = original.mergeFolders
+        draft.keepPrevious = original.keepPrevious
+        draft.limitMiB = original.limitMiB
+        draft.closeOnSuccess = original.closeOnSuccess
+        draft.stayAwake = original.stayAwake
+        draft.append(original.sources)
+        if let target = original.destination { draft.chooseTarget([target]) }
+        draft.notice = "已按原设置新建草稿。请核对来源、目标和同名处理方式。"
+        sessions.append(draft)
+        current = draft
+        showWindow?()
+    }
+
     func duplicate(_ job: Transfer) {
         current = Session()
         sessions.append(current)
         current.append(job.sources)
-        current.strict = job.strict
+        current.copyVerification = job.verificationMode
+        current.keepPermissions = job.keepPermissions == true
+        current.keepXattrs = job.keepXattrs != false
         current.limitMiB = job.limitMiB ?? 0
         current.keepDate = job.keepDate
         current.stayAwake = job.stayAwake
@@ -156,6 +226,10 @@ final class Workspace {
     }
 
     private func updateBadge() {
+        guard defaults.dockProgress else {
+            badge?(nil)
+            return
+        }
         if active.count > 1 {
             badge?("\(active.count) 项")
         } else if let first = active.first {
@@ -184,6 +258,11 @@ final class Workspace {
                 session.cancelQuestion()
                 active.removeAll { $0 === session }
                 tasks.removeValue(forKey: session.id)
+                if let cleanup = session.cancelAfterStop {
+                    session.cancelAfterStop = nil
+                    // A completed worker wins the race. Never discard a finished transfer.
+                    if !quitting { discard(session, removingPartials: cleanup) }
+                }
                 updateBadge()
                 runNext()
             }
@@ -206,6 +285,7 @@ final class Workspace {
                 if session.state == .finished {
                     history = FinishedTransfer.history(in: storage)
                     pruneHistory()
+                    if defaults.sound && info.skipped == 0 && !session.move { playCompletion?() }
                 }
                 if session.closeOnSuccess, !session.move, active.count == 1, session.state == .finished,
                     info.skipped == 0,
@@ -273,7 +353,7 @@ final class Workspace {
             {
                 current = session
             } else {
-                sidebarVisible = true
+                revealSidebar?()
             }
             notifyConflict?()
         }
@@ -296,12 +376,31 @@ final class Workspace {
         }
     }
 
+    func requestCancellation(_ session: Session) {
+        guard [.running, .paused, .queued, .waiting, .failed].contains(session.state) else { return }
+        current = session
+        showWindow?()
+        session.showDiscard = true
+    }
+
+    func cancelTransfer(_ session: Session, removingPartials: Bool) {
+        guard sessions.contains(where: { $0 === session }), session.pinned != nil else { return }
+        if session.state == .running {
+            session.cancelAfterStop = removingPartials
+            pause(session)
+            return
+        }
+        if session.state == .queued || session.state == .waiting { pause(session) }
+        discard(session, removingPartials: removingPartials)
+    }
+
     func discard(_ session: Session, removingPartials: Bool) {
         guard [.paused, .failed].contains(session.state), let job = session.pinned else { return }
         session.state = .discarding
         Task {
             do {
-                try await Cleanup.discard(job, storage: storage, includingPartials: removingPartials)
+                try await Cleanup.discard(job, storage: storage, includingPartials: removingPartials, archive: true)
+                history = FinishedTransfer.history(in: storage)
                 session.state = .finished
                 dismiss(session)
             } catch {
@@ -316,7 +415,7 @@ final class Workspace {
         session.invalidate()
         sessions.removeAll { $0 === session }
         if sessions.isEmpty {
-            sessions.append(Session())
+            sessions.append(defaults.draft())
             if closeIfEmpty { hideWindow?() }
         }
         if current === session, let other = sessions.last { current = other }

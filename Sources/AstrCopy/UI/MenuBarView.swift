@@ -47,16 +47,19 @@ struct MenuBarView: View {
                             HStack {
                                 let warning =
                                     record.result.moveState == .pending || record.result.moveState == .interrupted
-                                    || record.result.skipped > 0
+                                    || record.result.endedEarly == true || record.result.skipped > 0
                                 Image(systemName: warning ? "exclamationmark.circle" : "checkmark.circle")
                                     .foregroundStyle(warning ? Color.orange : .green)
                                 Text(record.job.sources.first?.lastPathComponent ?? "文件").lineLimit(1)
                                     .truncationMode(.middle)
                                 Spacer()
                                 Text(
-                                    record.result.moveState?.rawValue
-                                        ?? (record.result.skipped > 0
-                                            ? "有跳过项" : Display.bytes(record.result.verified))
+                                    record.result.endedEarly == true
+                                        ? "已提前结束"
+                                        : record.result.moveState?.rawValue
+                                            ?? (record.result.skipped > 0
+                                                ? "有跳过项"
+                                                : Display.bytes(record.result.written + record.result.reused))
                                 )
                                 .font(.callout).foregroundStyle(.secondary)
                             }
@@ -71,6 +74,8 @@ struct MenuBarView: View {
                 Button("任务中心", systemImage: "sidebar.left", action: open)
                 Button("新建任务", systemImage: "plus") { board.prepare() }
                 Spacer()
+                Button("设置…", systemImage: "gearshape") { board.openSettings?(.general) }
+                    .labelStyle(.iconOnly).help("打开设置")
                 Button("退出", action: quit).help("退出 AstrCopy，停止后台传输")
             }
             .controlSize(.small)

@@ -6,6 +6,11 @@ import SwiftUI
 final class PreviewWindow: NSWindow {
     override var isKeyWindow: Bool { true }
     override var isMainWindow: Bool { true }
+
+    // Keep the complete expanded form visible on smaller host displays.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
 }
 
 @main @MainActor
@@ -30,7 +35,7 @@ struct Previews {
             id: UUID(), sources: [URL(filePath: "/Volumes/相机/城市夜景.mov", directoryHint: .notDirectory)],
             destination: URL(filePath: "/Volumes/资料/视频", directoryHint: .isDirectory))
         try FinishedTransfer(
-            job: previous, result: ProgressInfo(verified: 870_000_000),
+            job: previous, result: ProgressInfo(written: 870_000_000, verified: 870_000_000),
             date: Date(timeIntervalSince1970: 1_798_243_200)
         )
         .save(in: store)
@@ -49,17 +54,23 @@ struct Previews {
         session.sizes = Dictionary(
             uniqueKeysWithValues: zip(files, [1_600_000_000, 760_000_000, 40_000_000] as [Int64]))
         session.space = 418_000_000_000
-        session.expanded = true
+        session.expanded = false
         let window = PreviewWindow(
             contentRect: NSRect(x: 0, y: 0, width: 940, height: 590),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "AstrCopy"
-        let host = NSHostingView(rootView: WorkspaceView(board: board))
-        window.contentView = host
-        window.setContentSize(NSSize(width: 940, height: 590))
+        let controller = WorkspaceController(board: board)
+        window.contentViewController = controller
+        controller.configure(window)
+        // Offscreen caches do not include the compositor-backed sidebar.
+        controller.splitViewItems.first?.isCollapsed = true
+        window.setContentSize(NSSize(width: 740, height: 620))
+        window.setFrameOrigin(NSPoint(x: -4000, y: 0))
+        window.orderBack(nil)
         window.layoutIfNeeded()
-        let view = host.superview ?? host
-        func render(_ name: String) throws {
+        func render(_ name: String, in target: NSWindow? = nil) throws {
+            let window = target ?? window
+            let view = window.contentView!.superview ?? window.contentView!
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
             window.layoutIfNeeded()
             view.layoutSubtreeIfNeeded()
@@ -74,11 +85,28 @@ struct Previews {
             try data.write(to: environment.appending(path: name + ".png"))
         }
         try render("prepare")
+        session.sources = [files[0]]
+        session.destination = nil
+        session.space = nil
+        session.sourceBytes = 1_600_000_000
+        session.fileCount = 1
+        try render("single")
+        session.expanded = true
+        window.setContentSize(NSSize(width: 740, height: 1000))
+        try render("options")
+        window.setContentSize(NSSize(width: 740, height: 620))
+        session.sources = files
+        session.destination = dest
+        session.sourceBytes = 2_400_000_000
+        session.fileCount = 3
+        session.space = 418_000_000_000
+        session.expanded = false
         session.move = true
         session.collision = .newer
         try render("move")
         session.move = false
         session.collision = .ask
+        session.pinned = job
         session.state = .running
         session.progress.stage = "正在复制"
         session.progress.path = session.sources[0].path
@@ -131,8 +159,36 @@ struct Previews {
         session.progress.recent = [
             ResultRow(
                 id: 1, source: files[0].path, target: dest.appending(component: sample[0]).path,
-                size: 1_600_000_000, status: .copied, message: "SHA-256 一致")
+                size: 1_600_000_000, status: .copied, message: "SHA-256 一致", action: .added)
         ]
         try render("conflict")
+        let settings = SettingsController(board: board)
+        let preferences = PreviewWindow(contentViewController: settings)
+        preferences.styleMask = [.titled, .closable]
+        preferences.title = "AstrCopy 设置"
+        preferences.setContentSize(NSSize(width: 540, height: 424))
+        preferences.setFrameOrigin(NSPoint(x: -4000, y: 0))
+        preferences.orderBack(nil)
+        for page in [SettingsPage.general, .transfers, .finder, .data] {
+            settings.select(page)
+            try render("settings-" + page.symbol, in: preferences)
+        }
+        let db = try Journal(job.url(in: store, suffix: ".sqlite"))
+        for i in 0...2 {
+            let name = sample[i]
+            try db.record(
+                ResultRow(
+                    id: Int64(i + 1), source: files[i].path, target: dest.appending(component: name).path,
+                    size: session.sizes[files[i]]!, status: i == 2 ? .skipped : .copied,
+                    message: ["SHA-256 一致", "已覆盖，旧版保存在同目录", "已跳过重名项目 · 大小相同"][i],
+                    action: [.added, .replaced, .skipped][i], verification: .standard))
+        }
+        let report = ReportView(job: job, storage: store, counts: ["新增": 1, "覆盖": 1, "跳过": 1], filter: nil)
+        let detail = PreviewWindow(contentViewController: NSHostingController(rootView: report))
+        detail.title = "AstrCopy"
+        detail.setContentSize(NSSize(width: 720, height: 480))
+        detail.setFrameOrigin(NSPoint(x: -4000, y: 0))
+        detail.orderBack(nil)
+        try render("log", in: detail)
     }
 }

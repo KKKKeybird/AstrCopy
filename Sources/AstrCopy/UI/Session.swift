@@ -33,7 +33,14 @@ final class Session: Identifiable {
     var mergeFolders = false
     var keepPrevious = true
     var showMoveConfirmation = false
-    var strict = false
+    var copyVerification: Verification = .standard
+    var moveVerification: Verification = .strict
+    var verification: Verification {
+        get { move ? moveVerification : copyVerification }
+        set { if move { moveVerification = newValue } else { copyVerification = newValue } }
+    }
+    var keepPermissions = false
+    var keepXattrs = true
     var requiresDirect = false
     var allowDirect = false
     var limitMiB = 0
@@ -51,6 +58,7 @@ final class Session: Identifiable {
     var expanded = false
     var pinned: Transfer?
     var showDiscard = false
+    var cancelAfterStop: Bool?
     var showDetails = false
     var showReview = false
     var filter: ResultRow.Status?
@@ -75,7 +83,9 @@ final class Session: Identifiable {
             move = job.move == true
             mergeFolders = job.mergeFolders == true
             keepPrevious = job.keepPrevious != false
-            strict = job.strict
+            verification = job.verificationMode
+            keepPermissions = job.keepPermissions == true
+            keepXattrs = job.keepXattrs != false
             requiresDirect = job.direct == true
             allowDirect = requiresDirect
             limitMiB = job.limitMiB ?? 0
@@ -158,7 +168,7 @@ final class Session: Identifiable {
     }
 
     var stateTitle: String {
-        if state == .finished { return progress.moveState?.rawValue ?? (progress.skipped > 0 ? "有跳过项" : "完成") }
+        if state == .finished { return progress.historyTitle }
         if conflictName != nil { return "等待处理同名" }
         return state == .running ? progress.stage : state.rawValue
     }
@@ -189,7 +199,8 @@ final class Session: Identifiable {
         notice = nil
         let job = Transfer(
             id: id, sources: sources, destination: destination, collision: collision,
-            move: move, mergeFolders: mergeFolders, keepPrevious: keepPrevious, strict: strict || move,
+            move: move, mergeFolders: mergeFolders, keepPrevious: keepPrevious, strict: verification == .strict,
+            verification: verification, keepPermissions: keepPermissions, keepXattrs: keepXattrs,
             direct: requiresDirect && allowDirect, limitMiB: limitMiB, keepDate: keepDate,
             stayAwake: stayAwake, closeOnSuccess: closeOnSuccess && !move)
         pinned = job

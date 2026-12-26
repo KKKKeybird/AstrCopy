@@ -24,6 +24,7 @@ extension CopyWorker {
     }
 
     func select(_ item: PlanItem, dir: Int32, allowReplace: Bool = true) async throws -> Selection? {
+        skipReason = "已跳过重名项目"
         let name = item.url.lastPathComponent
         guard let old = try Disk.at(dir, name) else { return Selection(name: name) }
         let target = Fingerprint(old)
@@ -49,10 +50,17 @@ extension CopyWorker {
         if choice == .merge { return Selection(name: name, existing: target, merge: true) }
         if choice.replaces {
             if choice == .newer && (item.stamp.seconds, item.stamp.nanos) <= (target.seconds, target.nanos) {
+                skipReason += " · 来源不比目标新"
                 return nil
             }
-            if choice == .differentSize && item.bytes == target.size { return nil }
-            if choice == .larger && item.bytes <= target.size { return nil }
+            if choice == .differentSize && item.bytes == target.size {
+                skipReason += " · 大小相同"
+                return nil
+            }
+            if choice == .larger && item.bytes <= target.size {
+                skipReason += " · 来源不比目标大"
+                return nil
+            }
             let owner: [Int64]? = try journal.get("output/\(target.id.inode)")
             guard owner == nil else { throw CopyIssue("本任务已有同名输出，未覆盖。") }
             return Selection(

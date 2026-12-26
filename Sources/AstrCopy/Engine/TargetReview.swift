@@ -36,6 +36,7 @@ enum TargetReview {
         try Task.checkCancellation()
         let data = try Data(contentsOf: job.url(in: storage, suffix: ".done"))
         let receipt = try JSONDecoder().decode(FinishedTransfer.self, from: data)
+        guard receipt.job.verificationMode.readsContent else { throw CopyIssue("本任务未生成 SHA-256 校验清单") }
         let root = try Disk.canonical(job.destination)
         guard receipt.id == job.id, receipt.job.destination.path.utf8.elementsEqual(root.path.utf8),
             let endpoint = receipt.job.locations?.target, receipt.result.complete > 0

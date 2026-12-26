@@ -7,7 +7,13 @@ struct MoveConfirmation: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Label("确认完成移动", systemImage: "exclamationmark.triangle").font(.title2.weight(.semibold))
-            Text("目标已校验 \(session.progress.complete) 个文件，共 " + Display.bytes(session.progress.total))
+            Text("已复制 \(session.progress.complete) 个文件，共 " + Display.bytes(session.progress.total))
+            Label(
+                session.verification.title + " · " + session.verification.detail,
+                systemImage: session.verification.readsContent ? "checkmark.shield" : "exclamationmark.triangle"
+            )
+            .foregroundStyle(session.verification.readsContent ? Color.primary : Color.orange)
+            if !session.keepXattrs { Text("未选择的扩展属性和 Finder 标签会随来源移除。").foregroundStyle(.orange) }
             if let location = session.destination {
                 Text("目标   " + location.path).textSelection(.enabled).lineLimit(2).truncationMode(.middle)
             }
@@ -16,9 +22,11 @@ struct MoveConfirmation: View {
                 Text(url.path).lineLimit(2).truncationMode(.middle).help(url.path).textSelection(.enabled)
             }
             .frame(height: 145)
-            Text("确认后会重新读取两端，整批通过后逐项永久移除源文件和空目录。副本不保留完整权限、ACL 和创建时间。中途停止可能只清理一部分。请保持两端连接，并停止其他程序的写入。")
+            Text("确认后会核对文件身份、大小与修改时间，再逐项永久移除来源。副本不保留属主、ACL 和创建时间。中途停止可能只清理一部分。请停止其他程序的写入。")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
-            Toggle("我已核对来源和目标，了解移除不经过废纸篓", isOn: $acknowledged)
+            Toggle(
+                session.verification.readsContent ? "我已核对来源和目标，了解移除不经过废纸篓" : "我了解未校验内容，仍要永久删除来源，不经过废纸篓",
+                isOn: $acknowledged)
             HStack {
                 Button("保留来源，改为复制") { finish(false) }
                 Spacer()

@@ -283,3 +283,79 @@ extension QueueTests {
         #expect(board.history.count == 2)
     }
 }
+
+extension QueueTests {
+    @Test(arguments: [false, true]) func cancelAndRepeat(move: Bool) async throws {
+        let fx = try Fixture()
+        let file = try fx.file("clip.mov", Int(CopyWorker.blockSize) * 3)
+        let board = try makeWorkspace(fx)
+        let s = board.current
+        s.move = move
+        s.verification = .size
+        s.limitMiB = 10
+        s.keepPermissions = true
+        s.collision = .keep
+        s.append([file])
+        s.chooseTarget([fx.target])
+        try await wait { s.canStart }
+        board.start(s)
+        try await wait { s.state == .running && s.progress.written > 0 }
+        board.cancelTransfer(s, removingPartials: true)
+        try await wait { !board.busy && !board.history.isEmpty }
+        #expect(try fx.files.isEmpty)
+        #expect(fx.manager.fileExists(atPath: file.path))
+        #expect(board.history.first?.result.endedEarly == true)
+        board.repeatTask(s)
+        let draft = board.current
+        try await wait { draft.canStart }
+        #expect(draft.id != s.id && draft.pinned == nil && draft.state == .draft)
+        #expect(draft.move == move && draft.verification == .size && draft.keepPermissions)
+        #expect(draft.collision == .keep && draft.limitMiB == 10 && !draft.allowDirect)
+        #expect(draft.sources == [file])
+        let chosen = try #require(draft.destination)
+        #expect(chosen.path == s.destination?.path)
+        #expect(try FileID(Disk.info(chosen)) == FileID(Disk.info(fx.target)))
+        #expect(try chosen.path == Disk.canonical(fx.target).path)
+    }
+
+    @Test(arguments: [false, true]) func pauseResumeBothModes(move: Bool) async throws {
+        let fx = try Fixture()
+        let file = try fx.file("movie", Int(CopyWorker.blockSize) * 2)
+        let board = try makeWorkspace(fx)
+        let s = board.current
+        s.move = move
+        s.limitMiB = 10
+        s.append([file])
+        s.chooseTarget([fx.target])
+        try await wait { s.canStart }
+        board.start(s)
+        try await wait { s.state == .running && s.progress.written > 0 }
+        board.pause(s)
+        try await wait { s.state == .paused && !board.busy }
+        board.start(s)
+        try await wait { s.state == .finished }
+        #expect(s.progress.reused >= CopyWorker.blockSize)
+        #expect(try Data(contentsOf: fx.target.appending(path: "movie")) == Data(contentsOf: file))
+        #expect(s.progress.moveState == (move ? .pending : nil))
+    }
+}
+
+extension QueueTests {
+    @Test func newDraftAndCancellationRequest() throws {
+        let fx = try Fixture()
+        let board = try makeWorkspace(fx)
+        let first = board.current
+        first.move = true
+        board.prepare()
+        let second = board.current
+        #expect(second !== first && !second.move)
+        #expect(board.sessions.count == 2)
+        board.receiveService([try fx.file()])
+        #expect(board.current === second && board.sessions.count == 2)
+        board.requestCancellation(first)
+        #expect(board.current === second && !first.showDiscard)
+        first.state = .running
+        board.requestCancellation(first)
+        #expect(board.current === first && first.showDiscard && first.state == .running)
+    }
+}

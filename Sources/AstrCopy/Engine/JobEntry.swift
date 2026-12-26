@@ -6,7 +6,7 @@ extension CopyWorker {
         progress.currentBytes = 0
         progress.currentSize = item.bytes
         if let blocked = parent.blocked {
-            if item.folder { stack.append(parent) } else { try record(item, .skipped, blocked) }
+            if item.folder { stack.append(parent) } else { try record(item, .skipped, blocked, action: .ignored) }
             return
         }
         let next: Destination?
@@ -19,7 +19,8 @@ extension CopyWorker {
             if item.folder {
                 stack.append(Destination(url: parent.url, id: parent.id, blocked: "上级目录无法复制"))
             }
-            try record(item, .failed, error.localizedDescription)
+            try record(
+                item, .failed, error.localizedDescription, action: item.unsupported == nil ? .failed : .ignored)
             return
         }
         if let next, item.folder { stack.append(next) }
@@ -28,9 +29,9 @@ extension CopyWorker {
     private func process(_ item: PlanItem, in parent: Destination) async throws -> Destination? {
         if let reason = item.unsupported { throw CopyIssue(reason) }
         if let prior = try journal.priorResult(item.id), prior.status == .skipped,
-            prior.message == "已跳过重名项目"
+            prior.message.hasPrefix("已跳过重名项目")
         {
-            try record(item, .skipped, prior.message)
+            try record(item, .skipped, prior.message, at: prior.target.map { URL(filePath: $0) })
             return item.folder ? Destination(url: parent.url, id: parent.id, blocked: "已跳过所在文件夹") : nil
         }
         let currentSource = item.stamp.mounted(on: locations.sources[item.root].root.device)
@@ -65,7 +66,8 @@ extension CopyWorker {
                         throw CopyIssue("临时文件身份发生变化，已保留")
                     }
                     try Disk.check(unlinkat(dir, entry.temporary, 0))
-                    try record(item, .skipped, "已跳过重名项目")
+                    try record(
+                        item, .skipped, skipReason, at: parent.url.appending(component: item.url.lastPathComponent))
                     return nil
                 }
                 entry.name = replacement.name
@@ -73,7 +75,8 @@ extension CopyWorker {
             }
         } else {
             guard let selection = try await select(item, dir: dir) else {
-                try record(item, .skipped, "已跳过重名项目")
+                try record(
+                    item, .skipped, skipReason, at: parent.url.appending(component: item.url.lastPathComponent))
                 if item.folder { return Destination(url: parent.url, id: parent.id, blocked: "已跳过所在文件夹") }
                 return nil
             }
@@ -130,6 +133,7 @@ extension CopyWorker {
             }
             return Destination(url: target, id: FileID(existing), source: entry.merged == true ? nil : item)
         }
+        let reused = progress.reused
         let before = progress.written
         try await copy(
             item.url, dir: dir, entry: &entry, key: item.key, options: job, expected: currentSource, itemID: item.id
@@ -138,10 +142,21 @@ extension CopyWorker {
             try journal.put("output/\(created.inode)", [item.id])
         }
         var message = progress.written == before && item.bytes > 0 ? "已复用" : "SHA-256 一致"
+        if job.verificationMode == .unchecked { message = "已写入，未校验内容" }
+        if job.verificationMode == .size {
+            guard let output = try Disk.at(dir, entry.name), FileID(output) == entry.created,
+                output.st_size == (try Disk.info(item.url)).st_size, output.st_size == item.bytes
+            else { throw CopyIssue("来源与目标大小不符") }
+            message = "仅校验大小，字节数一致"
+        }
         if entry.replaced != nil {
             message = entry.backup.map { "已覆盖，旧版保存在同目录 · " + $0 } ?? "已覆盖"
         }
-        try record(item, .copied, message, at: target, hash: entry.sha256)
+        let action: ResultRow.Action =
+            entry.replaced != nil ? .replaced : (entry.name == item.url.lastPathComponent ? .added : .renamed)
+        try record(
+            item, job.verificationMode.status, message, at: target, hash: entry.sha256,
+            action: action, reused: progress.reused - reused)
         return nil
     }
 
@@ -158,7 +173,8 @@ extension CopyWorker {
             guard Fingerprint(s) == expected, try FileID(Disk.info(target)) == folder.id else {
                 throw CopyIssue("目录在传输过程中发生变化，请检查")
             }
-            try Metadata.apply(from: src, to: target, keepDate: job.keepDate)
+            try Metadata.apply(from: src, to: target, options: job)
+            if job.keepPermissions == true { try Metadata.permissions(from: src, to: target) }
             try journal.clearResult(item.id)
         } catch {
             if TransferFailure.shouldStop(error, external: locations.usesExternalStorage) { throw error }

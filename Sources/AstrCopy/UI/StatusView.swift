@@ -51,13 +51,14 @@ struct StatusView: View {
             }
             Divider()
             HStack(spacing: 14) {
-                ForEach(ResultRow.Status.allCases, id: \.self) { status in
+                ForEach(session.verification.statuses, id: \.self) { status in
                     Button("\(status.rawValue) \(count(status))") { details(status) }
                         .buttonStyle(.link).disabled(count(status) == 0)
                 }
                 Spacer()
                 Text("\(info.count) 个文件").foregroundStyle(.secondary)
-                Button("查看明细…") { details(nil) }.controlSize(.small).disabled(info.recent.isEmpty)
+                Button("文件日志…", systemImage: "list.bullet.rectangle") { details(nil) }.controlSize(.small)
+                    .disabled(info.recent.isEmpty)
             }
             if session.samples.count >= 2, session.conflictName == nil, session.state == .running,
                 info.recent.isEmpty || (info.currentSize ?? 0) >= CopyWorker.blockSize
@@ -70,7 +71,11 @@ struct StatusView: View {
                             Text(row.source).lineLimit(1).truncationMode(.middle).help(row.source)
                             Spacer()
                             Text(Display.bytes(row.size)).foregroundStyle(.secondary)
-                            Text(row.status.rawValue).foregroundStyle(color(row.status))
+                            Text(
+                                row.finalAction.rawValue == row.status.rawValue
+                                    ? row.status.rawValue : row.finalAction.rawValue + " · " + row.status.rawValue
+                            )
+                            .foregroundStyle(color(row.status))
                         }
                         if row.status != .copied { Text(row.message).foregroundStyle(.secondary).lineLimit(2) }
                     }
@@ -82,10 +87,13 @@ struct StatusView: View {
                 Spacer()
             }
             if session.state == .finished {
-                if let status = info.moveState {
+                if info.endedEarly == true {
+                    Label("任务提前结束，未完成的文件请查看文件日志。", systemImage: "exclamationmark.circle").foregroundStyle(.orange)
+                } else if let status = info.moveState {
                     switch status {
                     case .pending:
-                        Label("已复制并严格校验。来源仍在，可确认移动或保留来源。", systemImage: "shield").foregroundStyle(.secondary)
+                        Label("复制完成（\(session.verification.title)）。请确认移动或保留来源。", systemImage: "shield")
+                            .foregroundStyle(.secondary)
                     case .interrupted:
                         Label("清理中断，部分来源可能已移除。请逐项核对两端。", systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange)
@@ -96,7 +104,7 @@ struct StatusView: View {
                     }
                 } else {
                     Label(
-                        info.skipped > 0 ? "已结束，存在跳过项目" : "复制与校验完成，源文件已保留",
+                        info.skipped > 0 ? "已结束，存在跳过项目" : "复制完成（\(session.verification.title)），源文件已保留",
                         systemImage: info.skipped > 0 ? "info.circle" : "checkmark.circle.fill"
                     )
                     .foregroundStyle(info.skipped > 0 ? Color.orange : .green)
@@ -104,7 +112,9 @@ struct StatusView: View {
             }
         }
         .sheet(isPresented: $session.showDetails) {
-            if let job = session.pinned { ReportView(job: job, storage: storage, filter: session.filter) }
+            if let job = session.pinned {
+                ReportView(job: job, storage: storage, counts: info.actionCounts, filter: session.filter)
+            }
         }
     }
 
@@ -112,7 +122,7 @@ struct StatusView: View {
         switch status {
         case .failed: session.progress.failures
         case .skipped: session.progress.skipped
-        case .copied: session.progress.complete
+        case .copied, .unchecked, .sizeOnly: session.progress.complete
         }
     }
 
@@ -120,7 +130,7 @@ struct StatusView: View {
         switch status {
         case .failed: .orange
         case .copied: .green
-        case .skipped: .secondary
+        case .skipped, .unchecked, .sizeOnly: .secondary
         }
     }
 

@@ -26,7 +26,7 @@ final class MenuBarController: NSObject {
         MenuBarView(
             board: board,
             open: { [weak board] in
-                board?.sidebarVisible = true
+                board?.revealSidebar?()
                 board?.showWindow?()
             }, quit: { NSApp.terminate(nil) })
     }

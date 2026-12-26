@@ -32,6 +32,11 @@ def inspect(app):
             "local source or build path in package")
     archs = subprocess.check_output(["lipo", "-archs", exe], text=True).split()
     checked(set(archs) == {"arm64", "x86_64"}, "expected Apple Silicon and Intel")
+    for arch in archs:
+        info = subprocess.check_output(["xcrun", "vtool", "-arch", arch, "-show-build", exe], text=True)
+        fields = {line.split()[0]: line.split()[1] for line in info.splitlines() if len(line.split()) == 2}
+        checked(fields.get("minos") == "14.0", f"unexpected {arch} deployment target")
+        checked(int(fields["sdk"].split(".")[0]) >= 26, f"{arch} was linked against a legacy SDK")
     for name in ("LICENSE.txt", "AstrCopy.icns"):
         checked((contents / "Resources" / name).is_file(), "missing " + name)
     files = {}
