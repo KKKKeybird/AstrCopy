@@ -196,6 +196,21 @@ extension QueueTests {
 }
 
 extension QueueTests {
+    @Test func parallelismSelectionIsBoundedAndPersists() throws {
+        let fixture = try Fixture()
+        let prefs = try #require(
+            UserDefaults(suiteName: "top.keybird.SafeCopy.Test." + fixture.root.lastPathComponent))
+        defer { prefs.removeObject(forKey: "parallelism") }
+        let board = Workspace(storage: fixture.store, preferences: prefs)
+        let selection: ReferenceWritableKeyPath<Workspace, Int> = \Workspace.parallelism
+        #expect(board[keyPath: selection] == 2)
+        for (value, expected) in [(0, 1), (5, 4), (3, 3), (2, 2)] {
+            board[keyPath: selection] = value
+            #expect(board.parallelism == expected)
+            #expect(Workspace(storage: fixture.store, preferences: prefs).parallelism == expected)
+        }
+    }
+
     @Test func parallelTransfersAndSerialLimit() async throws {
         let fixture = try Fixture()
         let board = try makeWorkspace(fixture)
@@ -215,14 +230,14 @@ extension QueueTests {
         }
         try await wait { board.active.count == 2 && jobs[0].conflictName != nil && jobs[1].conflictName != nil }
         #expect(jobs[2].state == .queued)
-        board.setParallelism(1)
+        board.parallelism = 1
         jobs[0].resolve(.skip)
         try await wait { jobs[0].state == .finished }
         #expect(board.active.count == 1 && jobs[2].state == .queued)
         board.pauseAll()
         try await wait { board.active.isEmpty }
         #expect(jobs[1].state == .paused && jobs[2].state == .paused)
-        board.setParallelism(2)
+        board.parallelism = 2
         board.resumeAll()
         try await wait { jobs[1].conflictName != nil && jobs[2].conflictName != nil }
         jobs[1].resolve(.overwrite)

@@ -20,7 +20,7 @@ struct PreferencesView: View {
                     Text("关窗后任务继续。点击菜单栏的双页图标查看进度或退出 AstrCopy。")
                 }
                 Section {
-                    Picker("同时运行", selection: Binding(get: { board.parallelism }, set: board.setParallelism)) {
+                    Picker("同时运行", selection: $board.parallelism) {
                         ForEach(1...4, id: \.self) { n in Text("\(n) 个任务").tag(n) }
                     }
                 } footer: {
@@ -32,7 +32,7 @@ struct PreferencesView: View {
                     {
                         Button("恢复默认设置") {
                             board.defaults = Preferences()
-                            board.setParallelism(2)
+                            board.parallelism = 2
                         }
                         Button("取消", role: .cancel) {}
                     }

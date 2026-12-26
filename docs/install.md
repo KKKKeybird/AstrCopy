@@ -31,6 +31,8 @@ shasum -a 256 "$HOME/Downloads/AstrCopy-1.0.0-universal-adhoc.dmg"
 
 安装完整的 Xcode 26 或更高版本，并先打开一次完成组件安装。如果系统无法运行所需版本的 Xcode，请选用预编译包。源码配方按正式版标签下载源码，只编译当前架构，使用本机临时签名。首次构建需要一些时间。
 
+1.0.0 的源码配方还包含一处 Swift 6.3 编译兼容补丁，修正「同时运行」选择器的绑定方式。它保留 1–4 的任务上限和原有设置，应用内「关于」页显示源码版升级命令。原始 DMG 和 ZIP 保持不变。
+
 ```sh
 brew install --formula KKKKeybird/tap/astrcopy-source
 astrcopy-source

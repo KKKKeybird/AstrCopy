@@ -8,7 +8,15 @@ final class Workspace {
     var current: Session
     private(set) var active: [Session] = []
     var running: Session? { active.first }
-    private(set) var parallelism: Int
+    private var workerLimit: Int
+    var parallelism: Int {
+        get { workerLimit }
+        set {
+            workerLimit = min(4, max(1, newValue))
+            preferences.set(workerLimit, forKey: "parallelism")
+            runNext()
+        }
+    }
     private(set) var cleaning: Session?
     var busy: Bool { !active.isEmpty || cleaning != nil || sessions.contains { $0.state == .discarding } }
     @ObservationIgnored var revealSidebar: (() -> Void)?
@@ -66,7 +74,7 @@ final class Workspace {
         defaults = initial
         lastServiceUse = preferences.object(forKey: "service.lastUsed") as? Date
         let count = preferences.integer(forKey: "parallelism")
-        parallelism = (1...4).contains(count) ? count : 2
+        workerLimit = (1...4).contains(count) ? count : 2
         recent = initial.rememberTargets ? (preferences.stringArray(forKey: "recent") ?? []) : []
         history = FinishedTransfer.history(in: storage)
         let pending = Transfer.pending(in: storage).map { Session($0) }
@@ -158,12 +166,6 @@ final class Workspace {
             guard let current = other.pinned else { return true }
             return job.intersects(current)
         }
-    }
-
-    func setParallelism(_ count: Int) {
-        parallelism = min(4, max(1, count))
-        preferences.set(parallelism, forKey: "parallelism")
-        runNext()
     }
 
     func pauseAll() {
