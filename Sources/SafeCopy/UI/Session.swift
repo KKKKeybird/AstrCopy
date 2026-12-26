@@ -21,6 +21,7 @@ final class Session: Identifiable {
     var sources: [URL] = []
     var destination: URL?
     var space: Int64?
+    var chosenTarget: Endpoint?
     var sizes: [URL: Int64] = [:]
     var sourceBytes: Int64?
     var fileCount = 0
@@ -30,10 +31,12 @@ final class Session: Identifiable {
     var strict = false
     var requiresDirect = false
     var allowDirect = false
+    var limitMiB = 0
     var keepDate = true
     var stayAwake = true
     var closeOnSuccess = false
     var progress = ProgressInfo()
+    var samples: [SpeedSample] = []
     var notice: String?
     var conflictName: String?
     var applyToRest = false
@@ -45,6 +48,7 @@ final class Session: Identifiable {
     var filter: ResultRow.Status?
     var failuresInARow = 0
     var pendingDrop = 0
+    @ObservationIgnored var lastTargetDrop = UUID()
     @ObservationIgnored var workerID = UUID()
     @ObservationIgnored var waitingTask: Task<Void, Never>?
     @ObservationIgnored var pinTask: Task<Void, Never>?
@@ -57,11 +61,13 @@ final class Session: Identifiable {
         if let job {
             pinned = job
             sources = job.sources
+            sourceDescription = describeSources()
             destination = job.destination
             collision = job.collision
             strict = job.strict
             requiresDirect = job.direct == true
             allowDirect = requiresDirect
+            limitMiB = job.limitMiB ?? 0
             keepDate = job.keepDate
             stayAwake = job.stayAwake
             closeOnSuccess = job.closeOnSuccess
@@ -77,12 +83,62 @@ final class Session: Identifiable {
         progress = finished.result
     }
 
+    func update(_ value: ProgressInfo) {
+        progress = value
+        guard value.speed > 0, value.elapsed - (samples.last?.time ?? 0) >= 0.20 else { return }
+        samples.removeAll { $0.time < value.elapsed - 30 }
+        samples.append(SpeedSample(time: value.elapsed, speed: value.speed))
+    }
+
+    func restoreProgress(in storage: URL) {
+        guard let pinned else { return }
+        Task {
+            let old = await Results.snapshot(pinned, storage: storage)
+            if let old, state == .paused, progress.count == 0 { progress = old }
+        }
+    }
+
+    func reselectShare(in storage: URL) {
+        guard let pinned, state == .paused || state == .failed else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "重新确认"
+        panel.message = "请选择原任务的同一共享文件夹。应用将重新检查共享和目录身份。"
+        panel.begin { response in
+            guard response == .OK, let url = panel.url, self.state == .paused || self.state == .failed else {
+                return
+            }
+            self.state = .preparing
+            self.pinTask = Task {
+                defer {
+                    self.pinTask = nil
+                    self.state = .paused
+                }
+                do {
+                    let next = try await pinned.confirmedTarget(url)
+                    try Task.checkCancellation()
+                    try next.save(in: storage)
+                    self.pinned = next
+                    self.destination = next.destination
+                    self.notice = "已重新确认原共享，点击继续恢复。"
+                } catch {
+                    self.notice = error.localizedDescription
+                }
+            }
+        }
+    }
+
     var title: String {
         guard let first = sources.first else { return "新建任务" }
         return first.lastPathComponent + (sources.count > 1 ? " 等 \(sources.count) 项" : "")
     }
 
-    var sourceDescription: String {
+    private(set) var sourceDescription = "添加文件或文件夹"
+
+    private func describeSources() -> String {
         guard let first = sources.first else { return "添加文件或文件夹" }
         let parent = first.deletingLastPathComponent()
         if sources.allSatisfy({ $0.deletingLastPathComponent() == parent }) { return parent.path }
@@ -90,7 +146,8 @@ final class Session: Identifiable {
     }
 
     var canStart: Bool {
-        state == .draft && !sources.isEmpty && destination != nil && !checkingDestination && pendingDrop == 0 && (!requiresDirect || allowDirect)
+        state == .draft && !sources.isEmpty && destination != nil && !checkingDestination && pendingDrop == 0
+            && (!requiresDirect || allowDirect)
     }
 
     func freeze() -> Transfer? {
@@ -98,8 +155,10 @@ final class Session: Identifiable {
         scan?.cancel()
         checkingSources = false
         notice = nil
-        let job = Transfer(id: id, sources: sources, destination: destination, collision: collision,
-                           strict: strict, direct: requiresDirect && allowDirect, keepDate: keepDate, stayAwake: stayAwake, closeOnSuccess: closeOnSuccess)
+        let job = Transfer(
+            id: id, sources: sources, destination: destination, collision: collision,
+            strict: strict, direct: requiresDirect && allowDirect, limitMiB: limitMiB, keepDate: keepDate,
+            stayAwake: stayAwake, closeOnSuccess: closeOnSuccess)
         pinned = job
         return job
     }
@@ -109,6 +168,7 @@ final class Session: Identifiable {
         var seen = Set(sources.map { Data($0.path.utf8) })
         let next = urls.filter { $0.isFileURL && seen.insert(Data($0.path.utf8)).inserted }
         guard !next.isEmpty else { return }
+        notice = nil
         sources.append(contentsOf: next)
         refreshSizes()
     }
@@ -119,14 +179,9 @@ final class Session: Identifiable {
         refreshSizes()
     }
 
-    func removeAll() {
-        guard state == .draft else { return }
-        sources.removeAll()
-        refreshSizes()
-    }
-
     private func refreshSizes() {
         scan?.cancel()
+        sourceDescription = describeSources()
         sourceBytes = nil
         fileCount = 0
         sizes.removeAll()
@@ -145,6 +200,7 @@ final class Session: Identifiable {
 
     func chooseTarget(_ urls: [URL]) {
         guard state == .draft else { return }
+        lastTargetDrop = UUID()
         probe?.cancel()
         checkingDestination = false
         guard urls.count == 1, let url = urls.first, url.isFileURL else {
@@ -159,6 +215,7 @@ final class Session: Identifiable {
                 guard let self, !Task.isCancelled, state == .draft else { return }
                 destination = result.0
                 space = result.1
+                chosenTarget = result.3
                 requiresDirect = !result.2
                 allowDirect = false
                 checkingDestination = false
@@ -181,8 +238,7 @@ final class Session: Identifiable {
         panel.resolvesAliases = false
         panel.begin { [weak self] result in
             guard result == .OK else { return }
-            if destination { self?.chooseTarget(panel.urls) }
-            else { self?.append(panel.urls) }
+            if destination { self?.chooseTarget(panel.urls) } else { self?.append(panel.urls) }
         }
     }
 
@@ -195,11 +251,17 @@ final class Session: Identifiable {
     }
 
     func resolve(_ choice: Transfer.Collision) {
+        guard let pending = answer else { return }
         if applyToRest { decision = choice }
-        let pending = answer
+        applyToRest = false
         answer = nil
         conflictName = nil
-        pending?.resume(returning: choice)
+        pending.resume(returning: choice)
+    }
+
+    func cancelQuestion() {
+        applyToRest = false
+        resolve(.skip)
     }
 
     func invalidate() {
@@ -207,6 +269,6 @@ final class Session: Identifiable {
         scan?.cancel()
         waitingTask?.cancel()
         pinTask?.cancel()
-        resolve(.skip)
+        cancelQuestion()
     }
 }

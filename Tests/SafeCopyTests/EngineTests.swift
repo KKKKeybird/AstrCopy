@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import SafeCopy
 
 struct EngineTests {
@@ -35,7 +36,7 @@ struct EngineTests {
         let fx = try Fixture()
         let src = try fx.file("clip.mov")
         let victim = fx.target.appending(path: "clip.mov")
-        let old = Data([1,2,3])
+        let old = Data([1, 2, 3])
         try old.write(to: victim)
         let skip = try await CopyWorker.run(fx.job([src]), storage: fx.store, ask: { _ in .skip })
         #expect(skip.skipped == 1 && skip.written == 0)

@@ -29,7 +29,8 @@ struct LocationView: View {
                             .help(destination.path).textSelection(.enabled)
                         if let free = session.space, session.state == .draft {
                             Text("可用 " + Display.bytes(free))
-                                .font(.caption).foregroundStyle(free < (session.sourceBytes ?? 0) ? Color.orange : .secondary)
+                                .font(.caption)
+                                .foregroundStyle(free < (session.sourceBytes ?? 0) ? Color.orange : .secondary)
                         }
                     } else {
                         Text("从 Finder 拖入一个文件夹").foregroundStyle(.secondary)
@@ -41,7 +42,9 @@ struct LocationView: View {
                     if !board.recent.isEmpty {
                         Menu("最近") {
                             ForEach(board.recent, id: \.self) { path in
-                                Button(path) { session.chooseTarget([URL(filePath: path, directoryHint: .isDirectory)]) }
+                                Button(path) {
+                                    session.chooseTarget([URL(filePath: path, directoryHint: .isDirectory)])
+                                }
                             }
                             Divider()
                             Button("清空最近位置", action: board.clearRecent)

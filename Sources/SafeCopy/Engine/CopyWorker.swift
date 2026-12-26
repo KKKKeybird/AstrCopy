@@ -12,12 +12,14 @@ final class CopyWorker {
         let temporary: String
         var created: FileID?
         var published: Fingerprint?
+        var sha256: String?
 
         func validate() throws {
             let token = temporary.dropFirst(".safecopy-".count).dropLast(".part".count)
             guard !name.isEmpty, name != "..", name != ".", !name.contains("/"),
-                  !name.utf8.contains(0), let uuid = UUID(uuidString: String(token)),
-                  temporary == ".safecopy-" + uuid.uuidString + ".part" else {
+                !name.utf8.contains(0), let uuid = UUID(uuidString: String(token)),
+                temporary == ".safecopy-" + uuid.uuidString + ".part"
+            else {
                 throw CopyIssue("任务包含无效路径，已停止")
             }
         }
@@ -36,27 +38,37 @@ final class CopyWorker {
     let ask: Ask
     private let report: Report
     private let interval: TimeInterval
+    var limiter: RateLimiter
     private var last = Date.distantPast
     private var baseline: Int64 = 0
+    private var previousVerified: Int64 = 0
     private let started = Date.now
-    private var activeSince: Date?
+    private var snapshotTime = Date.distantPast
     private var activity: NSObjectProtocol?
     var progress = ProgressInfo()
 
-    private init(job: Transfer, locations: Locations, journal: Journal, interval: TimeInterval, ask: @escaping Ask, report: @escaping Report) {
+    private init(
+        job: Transfer, locations: Locations, journal: Journal, interval: TimeInterval, ask: @escaping Ask,
+        report: @escaping Report
+    ) {
         self.job = job
         self.locations = locations
         self.journal = journal
         self.ask = ask
         self.report = report
         self.interval = interval
+        limiter = RateLimiter(mebibytes: job.limitMiB)
     }
 
     @concurrent
-    static func run(_ request: Transfer, storage: URL = Transfer.storage,
-                    interval: TimeInterval = 0.2, ask: @escaping Ask = { _ in .skip },
-                    report: @escaping Report = { _ in }) async throws -> ProgressInfo {
+    static func run(
+        _ request: Transfer, storage: URL = Transfer.storage,
+        interval: TimeInterval = 0.2, ask: @escaping Ask = { _ in .skip },
+        report: @escaping Report = { _ in }
+    ) async throws -> ProgressInfo {
         try Task.checkCancellation()
+        let lease = try JobLease(request, storage: storage)
+        defer { withExtendedLifetime(lease) {} }
         let manager = FileManager.default
         let record = request.url(in: storage, suffix: ".json")
         let database = request.url(in: storage, suffix: ".sqlite")
@@ -72,15 +84,33 @@ final class CopyWorker {
             original = request
         }
         let job = try await original.pinned()
+        let internalPath = try Disk.canonical(storage).path + "/"
+        guard
+            !job.sources.contains(where: {
+                internalPath.hasPrefix($0.path + "/") || ($0.path + "/").hasPrefix(internalPath)
+            }),
+            !(job.destination.path + "/").hasPrefix(internalPath)
+        else {
+            throw CopyIssue("来源或目标与 SafeCopy 任务记录目录重叠，请另选文件夹。")
+        }
         try job.save(in: storage)
         let current = try Locations.read(job)
         guard job.locations?.matches(current) == true else { throw CopyIssue("存储位置发生变化") }
         let journal = try Journal(database)
-        let worker = CopyWorker(job: job, locations: current, journal: journal, interval: interval, ask: ask, report: report)
-        let result = try await worker.execute()
+        let worker = CopyWorker(
+            job: job, locations: current, journal: journal, interval: interval, ask: ask, report: report)
+        let result: ProgressInfo
+        do {
+            result = try await worker.execute()
+        } catch {
+            try? journal.put("lastProgress", worker.progress)
+            throw error
+        }
         if result.failures == 0 {
             try FinishedTransfer(job: job, result: result, date: .now).save(in: storage)
             try? journal.compact()
+        } else {
+            try? journal.put("lastProgress", result)
         }
         return result
     }
@@ -92,7 +122,6 @@ final class CopyWorker {
         progress.total = plan.bytes
         progress.count = plan.files
         progress.stage = "准备复制"
-        activeSince = .now
         send(force: true)
         var stack = [Destination(url: job.destination, id: locations.target.root)]
         var processed: Int64 = 0
@@ -102,7 +131,8 @@ final class CopyWorker {
             for item in page {
                 try Task.checkCancellation()
                 guard item.id == processed + 1, item.depth >= 0, item.depth < stack.count,
-                      locations.sources.indices.contains(item.root) else {
+                    locations.sources.indices.contains(item.root)
+                else {
                     throw CopyIssue("本地清单顺序异常")
                 }
                 while stack.count > item.depth + 1 { try finishDirectory(stack.removeLast()) }
@@ -130,8 +160,9 @@ final class CopyWorker {
                 try Scan.walk(source, excluding: locations.target.root) { url, depth, info, unsupported in
                     inventory.entries += 1
                     let folder = (info.st_mode & S_IFMT) == S_IFDIR
-                    let item = PlanItem(id: inventory.entries, root: root, depth: depth, url: url,
-                                        stamp: Fingerprint(info), folder: folder, unsupported: unsupported)
+                    let item = PlanItem(
+                        id: inventory.entries, root: root, depth: depth, url: url,
+                        stamp: Fingerprint(info), folder: folder, unsupported: unsupported)
                     if !folder {
                         inventory.files += 1
                         inventory.bytes += item.bytes
@@ -156,24 +187,37 @@ final class CopyWorker {
         let seconds = now.timeIntervalSince(last)
         guard force || seconds >= interval else { return }
         if seconds >= 0.2 {
-            progress.speed = Double(max(0,progress.written - baseline)) / seconds
+            let verifying = progress.phaseIsVerification
+            let bytes = verifying ? progress.verified - previousVerified : progress.written - baseline
+            progress.speed = Double(max(0, bytes)) / seconds
+            previousVerified = progress.verified
             baseline = progress.written
             last = now
         }
         progress.elapsed = now.timeIntervalSince(started)
-        if let activeSince, now.timeIntervalSince(activeSince) > 1.5, progress.fraction > 0.002 {
-            progress.remaining = now.timeIntervalSince(activeSince) * (1 / progress.fraction - 1)
+        // Estimate the current file/phase independently. Verification and
+        // copying can run at very different rates, especially from a NAS.
+        progress.remaining = nil
+        if let size = progress.currentSize, let offset = progress.currentBytes, progress.speed > 0,
+            offset > 0, offset < size, progress.stage == "正在复制" || progress.phaseIsVerification
+        {
+            progress.remaining = Double(size - offset) / progress.speed
         }
         if progress.stage == "完成" || progress.stage == "部分失败" {
             progress.speed = 0
             progress.remaining = nil
+        }
+        if now.timeIntervalSince(snapshotTime) >= 2.0, progress.stage != "正在扫描" {
+            snapshotTime = now
+            try? journal.put("lastProgress", progress)
         }
         report(progress)
     }
 
     func activityOn() {
         guard activity == nil else { return }
-        let options: ProcessInfo.ActivityOptions = job.stayAwake ? .userInitiated : .userInitiatedAllowingIdleSystemSleep
+        let options: ProcessInfo.ActivityOptions =
+            job.stayAwake ? .userInitiated : .userInitiatedAllowingIdleSystemSleep
         activity = ProcessInfo.processInfo.beginActivity(options: options, reason: "SafeCopy 文件传输")
     }
 
@@ -182,9 +226,12 @@ final class CopyWorker {
         activity = nil
     }
 
-    func record(_ item: PlanItem, _ status: ResultRow.Status, _ message: String, at url: URL? = nil) throws {
-        let row = ResultRow(id: item.id, source: item.url.path, target: url?.path, size: item.bytes,
-                            status: status, message: message)
+    func record(
+        _ item: PlanItem, _ status: ResultRow.Status, _ message: String, at url: URL? = nil, hash: String? = nil
+    ) throws {
+        let row = ResultRow(
+            id: item.id, source: item.url.path, target: url?.path, size: item.bytes,
+            status: status, message: message, sha256: hash)
         try journal.record(row)
         switch status {
         case .failed: progress.failures += 1

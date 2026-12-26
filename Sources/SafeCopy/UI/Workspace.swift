@@ -8,9 +8,11 @@ final class Workspace {
     var current: Session
     private(set) var running: Session?
     private var queue: [Session] = []
+    private var quitting = false
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored var showWindow: (() -> Void)?
     @ObservationIgnored var hideWindow: (() -> Void)?
+    @ObservationIgnored var badge: ((String?) -> Void)?
     let storage: URL
     private let preferences: UserDefaults
     private(set) var recent: [String]
@@ -23,11 +25,13 @@ final class Workspace {
         let pending = Transfer.pending(in: storage).map { Session($0) }
         current = pending.first ?? Session()
         sessions = pending.isEmpty ? [current] : pending
+        for session in pending { session.restoreProgress(in: storage) }
     }
 
     func prepare(_ urls: [URL] = []) {
-        let canReuse = current.state == .draft && current.sources.isEmpty &&
-            current.destination == nil && !current.checkingDestination && current.pendingDrop == 0
+        let canReuse =
+            current.state == .draft && current.sources.isEmpty && current.destination == nil
+            && !current.checkingDestination && current.pendingDrop == 0
         if !canReuse {
             current = Session()
             sessions.append(current)
@@ -53,10 +57,17 @@ final class Workspace {
         session.state = .preparing
         queue.append(session)
         session.pinTask = Task {
-            defer { session.pinTask = nil; runNext() }
+            defer {
+                session.pinTask = nil
+                runNext()
+            }
             do {
                 let pinned = try await job.pinned()
                 try Task.checkCancellation()
+                if let selected = session.chosenTarget, let live = pinned.locations?.target, !selected.matches(live)
+                {
+                    throw CopyIssue("选定的目标文件夹已被替换，请重新选择。")
+                }
                 try pinned.save(in: storage)
                 session.pinned = pinned
                 recent.removeAll { $0 == pinned.destination.path }
@@ -74,31 +85,38 @@ final class Workspace {
     }
 
     private func runNext() {
-        guard running == nil, let session = queue.first, session.state == .queued,
-              let job = session.pinned else { return }
+        guard !quitting, running == nil, let session = queue.first, session.state == .queued,
+            let job = session.pinned
+        else { return }
         queue.removeFirst()
         running = session
         session.progress = ProgressInfo()
+        session.samples = []
         session.state = .running
         let runID = UUID()
         session.workerID = runID
         task = Task {
             defer {
-                session.resolve(.skip)
+                session.cancelQuestion()
+                badge?(session.state == .failed ? "!" : nil)
                 running = nil
                 task = nil
                 runNext()
             }
             do {
-                let info = try await CopyWorker.run(job, storage: storage, ask: { name in
-                    await self.resolveConflict(in: session, name: name)
-                }, report: { value in
-                    Task { @MainActor in
-                        if session.state == .running, session.workerID == runID {
-                            session.progress = value
+                let info = try await CopyWorker.run(
+                    job, storage: storage,
+                    ask: { name in
+                        await self.resolveConflict(in: session, name: name)
+                    },
+                    report: { value in
+                        Task { @MainActor in
+                            if session.state == .running, session.workerID == runID {
+                                session.update(value)
+                                self.badge?(String(Int(value.fraction * 100)) + "%")
+                            }
                         }
-                    }
-                })
+                    })
                 session.progress = info
                 session.state = info.failures == 0 ? .finished : .failed
                 if session.state == .finished {
@@ -106,7 +124,10 @@ final class Workspace {
                     pruneHistory()
                 }
                 if session.closeOnSuccess, session.state == .finished, info.skipped == 0,
-                   current === session, queue.isEmpty { hideWindow?() }
+                    current === session, queue.isEmpty
+                {
+                    hideWindow?()
+                }
             } catch {
                 if Task.isCancelled || error is CancellationError {
                     session.state = .paused
@@ -123,7 +144,8 @@ final class Workspace {
             session.state = .paused
             session.notice = "空间或配额不足。请腾出空间后点「继续」，已写入的文件会保留。"
         } else if session.pinned?.locations?.usesExternalStorage == true,
-                  TransferFailure.connection(error) || TransferFailure.posix(error) == .ENOENT {
+            TransferFailure.connection(error) || TransferFailure.posix(error) == .ENOENT
+        {
             session.failuresInARow += 1
             let delay = min(60, 2 << min(session.failuresInARow, 5))
             // A permanently removed file must not cause an endless retry loop.
@@ -145,6 +167,15 @@ final class Workspace {
         }
     }
 
+    func beginShutdown() {
+        quitting = true
+        for session in sessions {
+            session.waitingTask?.cancel()
+            session.pinTask?.cancel()
+        }
+        if let running { pause(running) }
+    }
+
     func checkWaiting() {
         for session in sessions where session.state == .waiting { start(session) }
     }
@@ -161,7 +192,7 @@ final class Workspace {
         if session === running {
             session.state = .pausing
             task?.cancel()
-            session.resolve(.skip)
+            session.cancelQuestion()
         } else if session.state == .preparing {
             session.pinTask?.cancel()
         } else if session.state == .queued || session.state == .waiting {
@@ -188,18 +219,22 @@ final class Workspace {
         }
     }
 
-    func dismiss(_ session: Session) {
+    func dismiss(_ session: Session, closeIfEmpty: Bool = false) {
         guard session.state == .draft || session.state == .finished else { return }
         session.invalidate()
         sessions.removeAll { $0 === session }
-        if sessions.isEmpty { sessions.append(Session()) }
+        if sessions.isEmpty {
+            sessions.append(Session())
+            if closeIfEmpty { hideWindow?() }
+        }
         if current === session, let other = sessions.last { current = other }
         pruneHistory()
     }
 
     func review(_ item: FinishedTransfer) {
-        if let open = sessions.first(where: { $0.id == item.id }) { current = open }
-        else {
+        if let open = sessions.first(where: { $0.id == item.id }) {
+            current = open
+        } else {
             current = Session(finished: item)
             sessions.append(current)
         }

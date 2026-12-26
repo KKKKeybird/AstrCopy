@@ -1,4 +1,5 @@
 import Foundation
+
 @testable import SafeCopy
 
 final class Fixture: Sendable {
@@ -9,7 +10,8 @@ final class Fixture: Sendable {
     var manager: FileManager { .default }
 
     init() throws {
-        root = URL.temporaryDirectory.resolvingSymlinksInPath().appending(path: "safecopy-test-" + UUID().uuidString)
+        root = URL.temporaryDirectory.resolvingSymlinksInPath()
+            .appending(path: "safecopy-test-" + UUID().uuidString)
         source = root.appending(path: "相机")
         target = root.appending(path: "备份")
         store = root.appending(path: "内部")
@@ -33,11 +35,13 @@ final class Fixture: Sendable {
 
     func interrupt(_ job: Transfer) async throws {
         let result = Task {
-            try await CopyWorker.run(job, storage: store, report: { info in
-                if info.written >= CopyWorker.blockSize {
-                    withUnsafeCurrentTask { $0?.cancel() }
-                }
-            })
+            try await CopyWorker.run(
+                job, storage: store,
+                report: { info in
+                    if info.written >= CopyWorker.blockSize {
+                        withUnsafeCurrentTask { $0?.cancel() }
+                    }
+                })
         }
         do {
             _ = try await result.value

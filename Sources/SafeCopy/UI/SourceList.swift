@@ -35,7 +35,8 @@ struct SourceList: View {
             .overlay {
                 if session.sources.isEmpty {
                     VStack(spacing: 9) {
-                        Image(systemName: "square.and.arrow.down.on.square").font(.largeTitle).foregroundStyle(.blue)
+                        Image(systemName: "square.and.arrow.down.on.square").font(.largeTitle)
+                            .foregroundStyle(.blue)
                         Text("拖入要复制的文件或文件夹").font(.headline)
                         Text("也可以在 Finder 中选择项目，右键打开「服务」里的 SafeCopy…")
                             .foregroundStyle(.secondary).font(.callout)

@@ -37,10 +37,14 @@ struct ReportView: View {
                         Text("→ " + target).lineLimit(1).truncationMode(.middle).help(target)
                             .foregroundStyle(.secondary)
                     }
+                    if let digest = row.sha256 {
+                        Text(digest).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                    }
                     if row.status != .copied || row.message != "SHA-256 一致" {
                         Text(row.message).foregroundStyle(.secondary)
                     }
-                }.textSelection(.enabled).padding(.vertical, 4)
+                }
+                .textSelection(.enabled).padding(.vertical, 4)
             }
             .listStyle(.inset)
             .overlay { if rows.isEmpty { Text("没有符合条件的项目").foregroundStyle(.secondary) } }
@@ -51,7 +55,11 @@ struct ReportView: View {
                 Text("第 \(pages.count) 页").monospacedDigit()
                 Button("下一页") { if rows.count > 100 { pages.append(rows[99].id) } }.disabled(rows.count < 101)
                 Spacer()
-                Button("导出全部 JSON…", action: export).disabled(exporting)
+                Menu("导出…") {
+                    Button("所有结果 · JSON…") { export(.json) }
+                    Button("已校验文件 · SHA-256…") { export(.sha256) }
+                }
+                .fixedSize().disabled(exporting)
                 Button("完成") { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
@@ -71,18 +79,22 @@ struct ReportView: View {
         }
     }
 
-    private func export() {
+    private func export(_ format: Results.Format) {
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "SafeCopy-" + job.id.uuidString.prefix(8) + ".json"
-        panel.message = "报告包含完整文件路径。请选择一个新的文件名。"
+        panel.allowedContentTypes = format == .json ? [.json] : [UTType(filenameExtension: "sha256") ?? .data]
+        panel.nameFieldStringValue =
+            "SafeCopy-" + String(job.id.uuidString.prefix(8)) + (format == .json ? ".json" : ".sha256")
+        panel.message =
+            format == .json
+            ? "报告包含完整文件路径。请选择一个新的文件名。"
+            : "清单只包含已校验的文件。校验时请在复制目标目录运行 shasum -a 256 -c 清单路径。"
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             exporting = true
             Task {
                 defer { exporting = false }
                 do {
-                    try await Results.export(job, storage: storage, to: url)
+                    try await Results.export(job, storage: storage, to: url, format: format)
                     message = "已导出至 " + url.path
                 } catch {
                     message = "导出失败 · " + error.localizedDescription

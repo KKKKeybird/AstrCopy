@@ -30,16 +30,19 @@ struct Preview: Sendable {
     }
 
     @concurrent
-    static func destination(_ url: URL) async throws -> (URL, Int64?, Bool) {
+    static func destination(_ url: URL) async throws -> (URL, Int64?, Bool, Endpoint) {
         let resolved = try Disk.canonical(url)
         guard try Disk.info(resolved).st_mode & S_IFMT == S_IFDIR,
-              try resolved.resourceValues(forKeys: [.isPackageKey]).isPackage != true else {
+            try resolved.resourceValues(forKeys: [.isPackageKey]).isPackage != true
+        else {
             throw CopyIssue("请选择普通文件夹，原选择已保留。")
         }
         guard access(resolved.path, W_OK | X_OK) == 0 else {
             throw CopyIssue("此文件夹不可写，请检查权限或重新选择。")
         }
         let capacity = try? resolved.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
-        return (resolved, capacity.map(Int64.init), try Disk.canPublishAtomically(resolved))
+        return (
+            resolved, capacity.map(Int64.init), try Disk.canPublishAtomically(resolved), try Endpoint.read(resolved)
+        )
     }
 }

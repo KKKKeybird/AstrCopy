@@ -2,7 +2,8 @@ import Foundation
 
 enum Display {
     static func bytes(_ value: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
+        if value == 0 { return "0 B" }
+        return ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
     }
 
     static func duration(_ seconds: Double) -> String {
@@ -16,11 +17,11 @@ enum Display {
     static func icon(for url: URL) -> String {
         if url.hasDirectoryPath { return "folder.fill" }
         switch url.pathExtension.lowercased() {
-        case "jpg","jpeg","png","heic","dng","tif","tiff","gif","webp": return "photo"
-        case "mov","mp4","mkv","avi","m4v","webm": return "film"
-        case "mp3","m4a","aac","ogg","wav","flac": return "waveform"
-        case "zip","7z","tar","gz","rar": return "archivebox"
-        case "dmg","iso": return "opticaldiscdrive"
+        case "jpg", "jpeg", "png", "heic", "dng", "tif", "tiff", "gif", "webp": return "photo"
+        case "mov", "mp4", "mkv", "avi", "m4v", "webm": return "film"
+        case "mp3", "m4a", "aac", "ogg", "wav", "flac": return "waveform"
+        case "zip", "7z", "tar", "gz", "rar": return "archivebox"
+        case "dmg", "iso": return "opticaldiscdrive"
         default: return "doc"
         }
     }

@@ -13,8 +13,10 @@ final class Journal {
 
     init(_ url: URL, readOnly: Bool = false) throws {
         var handle: OpaquePointer?
-        let flags = (readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE) | SQLITE_OPEN_NOFOLLOW
-        let path = try Disk.canonical(url.deletingLastPathComponent()).appending(component: url.lastPathComponent).path
+        let flags =
+            (readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE) | SQLITE_OPEN_NOFOLLOW
+        let path = try Disk.canonical(url.deletingLastPathComponent()).appending(component: url.lastPathComponent)
+            .path
         guard sqlite3_open_v2(path, &handle, flags, nil) == SQLITE_OK, let handle else {
             if let handle { sqlite3_close(handle) }
             throw CopyIssue("无法打开本地任务记录")
@@ -23,7 +25,8 @@ final class Journal {
         sqlite3_busy_timeout(db, 5000)
         try exec("PRAGMA trusted_schema=OFF")
         if !readOnly {
-            try exec("""
+            try exec(
+                """
                 PRAGMA journal_mode=WAL;
                 PRAGMA synchronous=FULL;
                 CREATE TABLE IF NOT EXISTS items (key TEXT PRIMARY KEY, state BLOB NOT NULL) WITHOUT ROWID;
@@ -113,6 +116,19 @@ final class Journal {
         return items
     }
 
+    func priorResult(_ id: Int64) throws -> ResultRow? {
+        let stmt = try statement("SELECT body FROM results WHERE id=?")
+        defer { sqlite3_reset(stmt) }
+        sqlite3_bind_int64(stmt, 1, id)
+        return try row(stmt)
+    }
+
+    func clearResult(_ id: Int64) throws {
+        let stmt = try statement("DELETE FROM results WHERE id=?")
+        sqlite3_bind_int64(stmt, 1, id)
+        guard sqlite3_step(stmt) == SQLITE_DONE else { throw failure }
+    }
+
     func record(_ result: ResultRow) throws {
         let stmt = try statement("INSERT OR REPLACE INTO results VALUES (?,?,?)")
         sqlite3_bind_int64(stmt, 1, result.id)
@@ -122,7 +138,8 @@ final class Journal {
     }
 
     func results(status: ResultRow.Status? = nil, after id: Int64 = 0, limit: Int32 = 100) throws -> [ResultRow] {
-        let sql = status == nil
+        let sql =
+            status == nil
             ? "SELECT body FROM results WHERE id>? ORDER BY id LIMIT ?"
             : "SELECT body FROM results WHERE id>? AND status=? ORDER BY id LIMIT ?"
         let stmt = try statement(sql)

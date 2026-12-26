@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import SafeCopy
 
 struct ResultsTests {
@@ -51,25 +52,91 @@ struct ResultsTests {
         let local = try Endpoint.read(fx.target)
         let other = local.root.mounted(on: local.root.device + 1)
         func endpoint(_ file: FileID, _ uuid: String?, _ share: String?) -> Endpoint {
-            Endpoint(root: file, volume: uuid, share: share, network: share != nil,
-                     removable: true, birth: local.birth)
+            Endpoint(
+                root: file, volume: uuid, share: share, network: share != nil,
+                removable: true, birth: local.birth)
         }
         let share = "smb://host/photos"
-        let network = endpoint(local.root,nil,share)
-        #expect(network.matches(endpoint(other,nil,share), readOnly: true))
-        #expect(!network.matches(endpoint(other,nil,share)))
-        #expect(!network.matches(endpoint(local.root,nil,"smb://other/photos"), readOnly: true))
-        #expect(!endpoint(local.root,"A",nil).matches(endpoint(local.root,"B",nil)))
-        #expect(endpoint(local.root,"A",nil).matches(endpoint(other,"A",nil)))
-        #expect(Endpoint.sanitizedShare(URL(string:"smb://sample@example.test/photos?demo=1")) == "smb://example.test/photos")
+        let network = endpoint(local.root, nil, share)
+        #expect(network.matches(endpoint(other, nil, share), readOnly: true))
+        #expect(!network.matches(endpoint(other, nil, share)))
+        #expect(!network.matches(endpoint(local.root, nil, "smb://other/photos"), readOnly: true))
+        #expect(!endpoint(local.root, "A", nil).matches(endpoint(local.root, "B", nil)))
+        #expect(endpoint(local.root, "A", nil).matches(endpoint(other, "A", nil)))
+        #expect(
+            Endpoint.sanitizedShare(URL(string: "smb://sample@example.test/photos?demo=1"))
+                == "smb://example.test/photos")
     }
 
     @Test func recoverableErrors() {
-        let error = NSError(domain: NSCocoaErrorDomain, code: NSFileReadUnknownError,
-                            userInfo: [NSUnderlyingErrorKey: POSIXError(.ETIMEDOUT)])
+        let error = NSError(
+            domain: NSCocoaErrorDomain, code: NSFileReadUnknownError,
+            userInfo: [NSUnderlyingErrorKey: POSIXError(.ETIMEDOUT)])
         #expect(TransferFailure.connection(error))
         #expect(TransferFailure.space(POSIXError(.ENOSPC)))
         #expect(TransferFailure.shouldStop(POSIXError(.ENXIO), external: true))
         #expect(!TransferFailure.connection(POSIXError(.EPERM)))
+    }
+}
+
+extension ResultsTests {
+    @Test func manifestIndependentlyVerified() async throws {
+        let fx = try Fixture()
+        let zero = try fx.file("零长度", 0)
+        let small = try fx.file("space file", 1)
+        let large = try fx.file("视频", CopyWorker.blockSize * 2 + 17)
+        let job = fx.job([zero, small, large])
+        _ = try await CopyWorker.run(job, storage: fx.store)
+        let history = try #require(FinishedTransfer.history(in: fx.store).first)
+        let list = fx.root.appending(path: "checksums.sha256")
+        try await Results.export(history.job, storage: fx.store, to: list, format: .sha256)
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/shasum")
+        process.currentDirectoryURL = fx.target
+        process.arguments = ["-a", "256", "-c", list.path]
+        let output = Pipe()
+        process.standardOutput = output
+        try process.run()
+        process.waitUntilExit()
+        let text = try String(decoding: output.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
+        #expect(process.terminationStatus == 0, "\(text)")
+        #expect(text.components(separatedBy: ": OK").count == 4)
+    }
+
+    @Test func escapedNamesDoNotCreateMisleadingManifestRows() async throws {
+        let fx = try Fixture()
+        let job = fx.job([try fx.file("line\nbreak")])
+        _ = try await CopyWorker.run(job, storage: fx.store)
+        let history = try #require(FinishedTransfer.history(in: fx.store).first)
+        let list = fx.root.appending(path: "checksums.sha256")
+        await #expect(throws: CopyIssue.self) {
+            try await Results.export(history.job, storage: fx.store, to: list, format: .sha256)
+        }
+        #expect(!fx.manager.fileExists(atPath: list.path))
+    }
+}
+
+extension ResultsTests {
+    @Test func resourceForkAndTags() async throws {
+        let fx = try Fixture()
+        let file = try fx.file("complex")
+        let tags = try PropertyListEncoder().encode(["海边\n4", "回忆\n1"])
+        let fork = Data(repeating: 0x48, count: 1024 * 1024 + 513)
+        for (attr, original) in [("com.apple.metadata:_kMDItemUserTags", tags), ("com.apple.ResourceFork", fork)] {
+            try original.withUnsafeBytes { bytes in
+                try Disk.check(setxattr(file.path, attr, bytes.baseAddress, bytes.count, 0, 0))
+            }
+        }
+        let result = try await CopyWorker.run(fx.job([file]), storage: fx.store)
+        #expect(result.complete == 1, "\(result.messages)")
+        let target = fx.target.appending(path: "complex")
+        for (attr, original) in [("com.apple.metadata:_kMDItemUserTags", tags), ("com.apple.ResourceFork", fork)] {
+            var restored = Data(count: original.count)
+            let size = restored.withUnsafeMutableBytes {
+                getxattr(target.path, attr, $0.baseAddress, $0.count, 0, 0)
+            }
+            #expect(size == original.count)
+            #expect(restored == original)
+        }
     }
 }

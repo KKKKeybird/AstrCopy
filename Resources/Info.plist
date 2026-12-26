@@ -14,6 +14,10 @@
 	<string>top.keybird.SafeCopy</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>zh-Hans</string>
+	</array>
 	<key>CFBundleName</key>
 	<string>SafeCopy</string>
 	<key>CFBundlePackageType</key>
@@ -21,13 +25,15 @@
 	<key>CFBundleShortVersionString</key>
 	<string>0.1.0</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>10</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 SafeCopy contributors · MIT License</string>
 	<key>NSNetworkVolumesUsageDescription</key>
 	<string>读取或写入你为复制任务选择的网络共享。</string>
 	<key>NSPrincipalClass</key>

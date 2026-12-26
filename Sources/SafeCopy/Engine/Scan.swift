@@ -22,8 +22,10 @@ struct Inventory: Codable {
 /// Depth-first, bounded-memory enumeration. Opening every visited directory
 /// with O_NOFOLLOW_ANY prevents a changed path from redirecting the walk.
 enum Scan {
-    static func walk(_ url: URL, depth: Int = 0, volume: dev_t? = nil, excluding root: FileID? = nil,
-                     yield: (URL, Int, stat, String?) throws -> Void) throws {
+    static func walk(
+        _ url: URL, depth: Int = 0, volume: dev_t? = nil, excluding root: FileID? = nil,
+        yield: (URL, Int, stat, String?) throws -> Void
+    ) throws {
         try Task.checkCancellation()
         let info = try Disk.info(url)
         let folder = info.st_mode & S_IFMT == S_IFDIR

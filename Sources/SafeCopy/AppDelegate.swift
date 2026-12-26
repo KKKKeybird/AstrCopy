@@ -19,9 +19,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installMenus()
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(didMount), name: NSWorkspace.didMountNotification, object: nil)
+        board.badge = { NSApp.dockTile.badgeLabel = $0 }
         board.showWindow = { [weak self] in self?.show() }
         board.hideWindow = { [weak self] in self?.window?.orderOut(nil) }
         show()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        board.beginShutdown()
+        guard board.running != nil else { return .terminateNow }
+        Task {
+            // A disconnected volume can hold an OS read indefinitely. Bound
+            // graceful shutdown; durable checkpoints also handle sudden exit.
+            for _ in 0..<40 {
+                if board.running == nil { break }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -34,8 +50,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc(prepareCopy:userData:error:)
-    func prepareCopy(_ pasteboard: NSPasteboard, userData: String?,
-                     error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+    func prepareCopy(
+        _ pasteboard: NSPasteboard, userData: String?,
+        error: AutoreleasingUnsafeMutablePointer<NSString?>
+    ) {
         let urls = Self.readFiles(pasteboard)
         guard !urls.isEmpty else {
             error.pointee = "请在 Finder 中选择要复制的文件或文件夹。"
@@ -45,9 +63,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     static func readFiles(_ pasteboard: NSPasteboard) -> [URL] {
-        if let urls = pasteboard.readObjects(forClasses: [NSURL.self],
-                                             options: [.urlReadingFileURLsOnly: true]) as? [URL],
-           !urls.isEmpty { return urls }
+        if let urls = pasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]) as? [URL],
+            !urls.isEmpty
+        {
+            return urls
+        }
         let legacy = NSPasteboard.PasteboardType("NSFilenamesPboardType")
         let paths = pasteboard.propertyList(forType: legacy) as? [String] ?? []
         return paths.filter { $0.hasPrefix("/") }.map { URL(filePath: $0) }
@@ -85,7 +107,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let app = menu("SafeCopy")
-        app.addItem(withTitle: "关于 SafeCopy", action: #selector(NSApp.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(
+            withTitle: "关于 SafeCopy", action: #selector(NSApp.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(.separator())
         app.addItem(withTitle: "隐藏 SafeCopy", action: #selector(NSApp.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "退出 SafeCopy", action: #selector(NSApp.terminate(_:)), keyEquivalent: "q")

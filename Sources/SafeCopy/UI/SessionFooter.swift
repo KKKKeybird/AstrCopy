@@ -7,8 +7,10 @@ struct SessionFooter: View {
     var body: some View {
         HStack(spacing: 10) {
             if session.state == .draft {
-                Button(session.expanded ? "收起选项" : "更多选项",
-                       systemImage: session.expanded ? "chevron.down" : "chevron.right") {
+                Button(
+                    session.expanded ? "收起选项" : "更多选项",
+                    systemImage: session.expanded ? "chevron.down" : "chevron.right"
+                ) {
                     session.expanded.toggle()
                 }
                 .buttonStyle(.plain)
@@ -21,7 +23,7 @@ struct SessionFooter: View {
             Spacer()
             switch session.state {
             case .draft:
-                Button("取消") { board.dismiss(session) }
+                Button("取消") { board.dismiss(session, closeIfEmpty: true) }
                 Button(board.running == nil ? "开始复制" : "加入队列") { board.start(session) }
                     .buttonStyle(.borderedProminent).disabled(!session.canStart)
                     .keyboardShortcut(.return, modifiers: [.command])
@@ -42,21 +44,34 @@ struct SessionFooter: View {
                 Button("暂停重试") { board.pause(session) }
                 Button("立即重试") { board.start(session) }.buttonStyle(.borderedProminent)
             case .failed, .paused:
+                if session.pinned?.locations?.target.network == true {
+                    Button("确认共享…") { session.reselectShare(in: board.storage) }
+                }
                 Button("结束任务…") { session.showDiscard = true }
-                    .confirmationDialog("结束任务后无法继续，已完成的文件和来源都会保留。",
-                                        isPresented: $session.showDiscard, titleVisibility: .visible) {
-                        Button("清理本任务残片并结束", role: .destructive) { board.discard(session, removingPartials: true) }
+                    .confirmationDialog(
+                        "结束任务后无法继续，已完成的文件和来源都会保留。",
+                        isPresented: $session.showDiscard, titleVisibility: .visible
+                    ) {
+                        if session.pinned?.direct != true {
+                            Button("清理本任务残片并结束", role: .destructive) {
+                                board.discard(session, removingPartials: true)
+                            }
+                        }
                         Button("仅移除任务记录") { board.discard(session, removingPartials: false) }
                         Button("返回", role: .cancel) {}
                     } message: {
-                        Text("仅移除记录会在目标目录留下隐藏的 .part 文件。")
+                        Text(
+                            session.pinned?.direct == true
+                                ? "兼容模式会保留目标目录里尚未完成的文件。请按此任务的文件名核对。"
+                                : "仅移除记录会在目标目录留下隐藏的 .part 文件。")
                     }
                 Button(session.state == .failed ? "重试未完成项" : "继续") {
                     session.failuresInARow = 0
                     board.start(session)
-                }.buttonStyle(.borderedProminent)
+                }
+                .buttonStyle(.borderedProminent)
             case .finished:
-                Button("完成") { board.dismiss(session) }.buttonStyle(.borderedProminent)
+                Button("完成") { board.dismiss(session, closeIfEmpty: true) }.buttonStyle(.borderedProminent)
             }
         }
         .controlSize(.large)

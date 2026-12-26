@@ -1,10 +1,13 @@
-import Foundation
 import Darwin
+import Foundation
 
-struct FileID: Codable, Equatable {
+struct FileID: Codable, Hashable {
     var device: dev_t
     let inode: ino_t
-    init(_ s: stat) { device = s.st_dev; inode = s.st_ino }
+    init(_ s: stat) {
+        device = s.st_dev
+        inode = s.st_ino
+    }
 }
 
 struct Fingerprint: Codable, Equatable {
@@ -52,19 +55,48 @@ enum Disk {
         return fd
     }
 
-    static func read(_ file: FileHandle, bytes: Int) throws -> Data {
-        var data = Data()
-        while data.count < bytes {
-            guard let part = try file.read(upToCount: bytes - data.count), !part.isEmpty else {
-                throw CopyIssue("读取长度不足，文件可能已改变")
+    /// Positional reads avoid retaining autoreleased NSData for an entire
+    /// large file and keep the read/write cursors independent on resume.
+    static func read(_ fd: Int32, at offset: Int64, count: Int) throws -> Data {
+        var data = Data(count: count)
+        try data.withUnsafeMutableBytes { bytes in
+            guard let base = bytes.baseAddress else { return }
+            var total = 0
+            while total < count {
+                try Task.checkCancellation()
+                let n = pread(fd, base.advanced(by: total), count - total, offset + Int64(total))
+                if n < 0 && errno == EINTR { continue }
+                if n < 0 { try check(-1) }
+                guard n > 0 else { throw CopyIssue("读取长度不足，文件可能已改变") }
+                total += n
             }
-            data.append(part)
         }
         return data
     }
 
+    static func write(_ data: Data, to fd: Int32, at offset: Int64, append: Bool = false) throws {
+        try data.withUnsafeBytes { bytes in
+            guard let base = bytes.baseAddress else { return }
+            var total = 0
+            while total < bytes.count {
+                try Task.checkCancellation()
+                let pointer = base.advanced(by: total)
+                let count = bytes.count - total
+                let n =
+                    append ? Darwin.write(fd, pointer, count) : pwrite(fd, pointer, count, offset + Int64(total))
+                if n < 0 && errno == EINTR { continue }
+                if n < 0 { try check(-1) }
+                guard n > 0 else { throw POSIXError(.EIO) }
+                total += n
+            }
+        }
+    }
+
     static func canonical(_ url: URL) throws -> URL {
-        guard url.isFileURL, try info(url).st_mode & S_IFMT != S_IFLNK else {
+        guard url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost",
+            url.path.hasPrefix("/"), !url.path.utf8.contains(0),
+            try info(url).st_mode & S_IFMT != S_IFLNK
+        else {
             throw CopyIssue("暂不支持符号链接或远程 URL")
         }
         // Foundation may abbreviate /private/var back to /var. Use the
@@ -81,7 +113,8 @@ enum Disk {
     }
 
     static func canPublishAtomically(_ url: URL) throws -> Bool {
-        try url.resourceValues(forKeys: [.volumeSupportsExclusiveRenamingKey]).volumeSupportsExclusiveRenaming == true
+        try url.resourceValues(forKeys: [.volumeSupportsExclusiveRenamingKey]).volumeSupportsExclusiveRenaming
+            == true
     }
 
     static func validate(_ job: Transfer) throws -> Transfer {
@@ -91,12 +124,18 @@ enum Disk {
         let fd = try directory(result.destination)
         defer { close(fd) }
         result.sources = try job.sources.map(canonical)
-        var roots: [FileID] = []
+        let target = FileID(try info(fd))
+        let values = try result.destination.resourceValues(forKeys: [.isPackageKey, .isWritableKey])
+        guard values.isPackage != true, values.isWritable != false else {
+            throw CopyIssue("目标不可写或是文件包，请另选文件夹")
+        }
+        var roots = Set<FileID>()
         for source in result.sources {
+            try Task.checkCancellation()
             let info = try info(source)
             guard source.path != "/" else { throw CopyIssue("不能复制系统根目录") }
-            if info.st_mode & S_IFMT == S_IFDIR { roots.append(FileID(info)) }
-            if try FileID(Self.info(source.deletingLastPathComponent())) == FileID(Self.info(fd)) {
+            if info.st_mode & S_IFMT == S_IFDIR { roots.insert(FileID(info)) }
+            if try FileID(Self.info(source.deletingLastPathComponent())) == target {
                 throw CopyIssue("目标与来源所在文件夹相同")
             }
         }

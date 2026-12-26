@@ -1,6 +1,7 @@
-import Foundation
 import AppKit
+import Foundation
 import Testing
+
 @testable import SafeCopy
 
 @MainActor

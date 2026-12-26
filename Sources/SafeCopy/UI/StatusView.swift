@@ -16,20 +16,11 @@ struct StatusView: View {
                             .monospacedDigit().foregroundStyle(.secondary)
                     }
                     if let remaining = info.remaining {
-                        Text("剩余" + Display.duration(remaining)).monospacedDigit().foregroundStyle(.secondary)
+                        Text("当前阶段剩余" + Display.duration(remaining)).monospacedDigit().foregroundStyle(.secondary)
                     }
                 }
-                Text(info.fraction, format: .percent.precision(.fractionLength(1))).monospacedDigit()
             }
-            ProgressView(value: info.fraction).accessibilityLabel("复制和校验总进度")
-            HStack {
-                Text("已写入 " + Display.bytes(info.written))
-                if info.reused > 0 { Text("复用 " + Display.bytes(info.reused)) }
-                Text("已校验 " + Display.bytes(info.verified))
-                Spacer()
-                Text("共 " + Display.bytes(info.total))
-            }
-            .font(.callout).foregroundStyle(.secondary).monospacedDigit()
+            ProgressMeters(info: info)
             if let name = session.conflictName {
                 HStack {
                     VStack(alignment: .leading) {
@@ -39,10 +30,24 @@ struct StatusView: View {
                     Spacer()
                     Button("跳过") { session.resolve(.skip) }
                     Button("保留两份") { session.resolve(.keep) }.buttonStyle(.borderedProminent)
-                }.padding(12).panelBackground()
+                }
+                .padding(12).panelBackground()
             } else if session.state == .running {
-                Text(info.path.isEmpty ? "准备文件清单…" : info.path)
-                    .lineLimit(1).truncationMode(.middle).help(info.path)
+                HStack {
+                    Text(info.path.isEmpty ? "准备文件清单…" : info.path)
+                        .lineLimit(1).truncationMode(.middle).help(info.path)
+                    Spacer()
+                    if let size = info.currentSize, size >= CopyWorker.blockSize,
+                        let offset = info.currentBytes
+                    {
+                        Text(Display.bytes(offset) + " / " + Display.bytes(size))
+                            .font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if session.requiresDirect && session.state != .finished {
+                Label("兼容写入期间，目标目录中可能有未完成的文件。", systemImage: "exclamationmark.circle")
+                    .foregroundStyle(.secondary).font(.callout)
             }
             Divider()
             HStack(spacing: 14) {
@@ -68,11 +73,17 @@ struct StatusView: View {
                 }
                 .listStyle(.plain).scrollContentBackground(.hidden)
                 .clipShape(.rect(cornerRadius: 10)).panelBackground()
-            } else { Spacer() }
+            } else if session.samples.count >= 2, session.conflictName == nil {
+                ThroughputView(samples: session.samples)
+            } else {
+                Spacer()
+            }
             if session.state == .finished {
-                Label(info.skipped > 0 ? "已结束，存在跳过项目" : "复制与校验完成，源文件已保留",
-                      systemImage: info.skipped > 0 ? "info.circle" : "checkmark.circle.fill")
-                    .foregroundStyle(info.skipped > 0 ? Color.orange : .green)
+                Label(
+                    info.skipped > 0 ? "已结束，存在跳过项目" : "复制与校验完成，源文件已保留",
+                    systemImage: info.skipped > 0 ? "info.circle" : "checkmark.circle.fill"
+                )
+                .foregroundStyle(info.skipped > 0 ? Color.orange : .green)
             }
         }
         .sheet(isPresented: $session.showDetails) {

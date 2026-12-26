@@ -17,8 +17,11 @@ enum TransferFailure {
 
     static func connection(_ error: Error) -> Bool {
         guard let code = posix(error) else { return false }
-        return [.EIO, .ESTALE, .ENOTCONN, .ETIMEDOUT, .ENXIO, .ENETDOWN, .ENETUNREACH,
-                .EHOSTDOWN, .EHOSTUNREACH, .ENODEV, .ECONNRESET, .ECONNABORTED, .EPIPE].contains(code)
+        return [
+            .EIO, .ESTALE, .ENOTCONN, .ETIMEDOUT, .ENXIO, .ENETDOWN, .ENETUNREACH,
+            .EHOSTDOWN, .EHOSTUNREACH, .ENODEV, .ECONNRESET, .ECONNABORTED, .EPIPE,
+        ]
+        .contains(code)
     }
 
     static func space(_ error: Error) -> Bool {

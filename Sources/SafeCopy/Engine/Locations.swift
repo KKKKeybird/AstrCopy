@@ -19,26 +19,29 @@ struct Endpoint: Codable, Sendable {
         let s = try Disk.info(url)
         let values = try url.resourceValues(forKeys: [
             .volumeUUIDStringKey, .volumeIsLocalKey, .volumeIsInternalKey,
-            .volumeURLForRemountingKey, .volumeIsRemovableKey
+            .volumeURLForRemountingKey, .volumeIsRemovableKey,
         ])
         let network = values.volumeIsLocal == false
-        return Self(root: FileID(s), volume: values.volumeUUIDString,
-                    share: network ? sanitizedShare(values.volumeURLForRemounting) : nil,
-                    network: network,
-                    removable: values.volumeIsInternal == false || values.volumeIsRemovable == true,
-                    birth: .init(seconds: s.st_birthtimespec.tv_sec, nanos: s.st_birthtimespec.tv_nsec))
+        return Self(
+            root: FileID(s), volume: values.volumeUUIDString,
+            share: network ? sanitizedShare(values.volumeURLForRemounting) : nil,
+            network: network,
+            removable: values.volumeIsInternal == false || values.volumeIsRemovable == true,
+            birth: .init(seconds: s.st_birthtimespec.tv_sec, nanos: s.st_birthtimespec.tv_nsec))
     }
 
     // Never persist the user name, credentials, or query of a mount URL.
     static func sanitizedShare(_ url: URL?) -> String? {
         guard let url, let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased(),
-              !host.isEmpty, !url.path.isEmpty, url.path != "/" else { return nil }
+            !host.isEmpty, !url.path.isEmpty, url.path != "/"
+        else { return nil }
         return "\(scheme)://\(host)" + (url.port.map { ":\($0)" } ?? "") + url.path
     }
 
     func matches(_ other: Self, readOnly: Bool = false) -> Bool {
         guard network == other.network, root.inode == other.root.inode,
-              volume == other.volume, share == other.share, birth == other.birth else { return false }
+            volume == other.volume, share == other.share, birth == other.birth
+        else { return false }
         if root.device == other.root.device { return true }
         // Rebinding an inode to a different device is only permitted when we
         // can corroborate the volume. A weak network identity fails closed.
@@ -62,9 +65,11 @@ struct Locations: Codable, Sendable {
             try Task.checkCancellation()
             let s = try Disk.info(source)
             if let volume = volumes[s.st_dev] {
-                sources.append(Endpoint(root: FileID(s), volume: volume.volume, share: volume.share,
-                                        network: volume.network, removable: volume.removable,
-                                        birth: .init(seconds: s.st_birthtimespec.tv_sec, nanos: s.st_birthtimespec.tv_nsec)))
+                sources.append(
+                    Endpoint(
+                        root: FileID(s), volume: volume.volume, share: volume.share,
+                        network: volume.network, removable: volume.removable,
+                        birth: .init(seconds: s.st_birthtimespec.tv_sec, nanos: s.st_birthtimespec.tv_nsec)))
             } else {
                 let endpoint = try Endpoint.read(source)
                 sources.append(endpoint)
@@ -79,8 +84,8 @@ struct Locations: Codable, Sendable {
     }
 
     func matches(_ current: Self) -> Bool {
-        target.matches(current.target) && sources.count == current.sources.count &&
-            zip(sources, current.sources).allSatisfy { $0.matches($1, readOnly: true) }
+        target.matches(current.target) && sources.count == current.sources.count
+            && zip(sources, current.sources).allSatisfy { $0.matches($1, readOnly: true) }
     }
 }
 

@@ -1,12 +1,12 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-// File-URL data only. Never request the contents of a dropped file.
+/// Read only the file URLs offered by Finder. Keep a pending-drop count so
+/// the Start action cannot race the asynchronous provider callbacks.
 struct DropReceivers: ViewModifier {
     let session: Session
     let destination: Bool
     @State private var highlighted = false
-    @State private var generation = UUID()
 
     func body(content: Content) -> some View {
         content
@@ -17,20 +17,25 @@ struct DropReceivers: ViewModifier {
                         .allowsHitTesting(false)
                 }
             }
-            .onDrop(of: [UTType.fileURL], isTargeted: $highlighted, perform: accept)
+            .onDrop(of: [UTType.fileURL], isTargeted: $highlighted) { providers in
+                session.receive(providers, asTarget: destination)
+            }
     }
+}
 
-    private func accept(_ providers: [NSItemProvider]) -> Bool {
-        guard session.state == .draft, !providers.isEmpty else { return false }
-        if destination, providers.count != 1 {
-            session.notice = "请只拖入一个目标文件夹。"
+extension Session {
+    @discardableResult
+    func receive(_ providers: [NSItemProvider], asTarget: Bool) -> Bool {
+        guard state == .draft, !providers.isEmpty else { return false }
+        if asTarget, providers.count != 1 {
+            notice = "请只拖入一个目标文件夹。"
             return false
         }
         let token = UUID()
-        generation = token
-        session.pendingDrop += 1
+        if asTarget { lastTargetDrop = token }
+        pendingDrop += 1
         Task { @MainActor in
-            defer { session.pendingDrop -= 1 }
+            defer { pendingDrop -= 1 }
             var urls: [URL] = []
             for provider in providers {
                 let data: Data? = await withCheckedContinuation { continuation in
@@ -38,15 +43,14 @@ struct DropReceivers: ViewModifier {
                         continuation.resume(returning: data)
                     }
                 }
-                guard generation == token, session.state == .draft else { return }
+                guard !asTarget || lastTargetDrop == token, state == .draft else { return }
                 guard let data, let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL else {
-                    session.notice = "无法识别拖放内容，请从 Finder 拖入本地或已挂载的文件。"
+                    notice = "无法识别拖放内容，请从 Finder 拖入本地或已挂载的文件。"
                     return
                 }
                 urls.append(url)
             }
-            if destination { session.chooseTarget(urls) }
-            else { session.append(urls) }
+            if asTarget { chooseTarget(urls) } else { append(urls) }
         }
         return true
     }
