@@ -1,6 +1,6 @@
 import Foundation
 
-// Metadata only. The transfer always performs its own authoritative validation.
+/// Metadata only. The transfer always performs its own validation.
 struct Preview: Sendable {
     var sizes: [URL: Int64] = [:]
     var total: Int64? = 0
@@ -12,7 +12,14 @@ struct Preview: Sendable {
         for url in urls {
             if Task.isCancelled { break }
             do {
-                let size = try result.measure(url)
+                var size: Int64 = 0
+                try Scan.walk(Disk.canonical(url)) { _, _, info, unsupported in
+                    if unsupported != nil { result.total = nil }
+                    if info.st_mode & S_IFMT == S_IFREG {
+                        result.count += 1
+                        size += info.st_size
+                    }
+                }
                 result.sizes[url] = size
                 result.total = result.total.map { $0 + size }
             } catch {
@@ -22,26 +29,8 @@ struct Preview: Sendable {
         return result
     }
 
-    private mutating func measure(_ url: URL) throws -> Int64 {
-        try Task.checkCancellation()
-        let info = try Disk.info(url)
-        if info.st_mode & S_IFMT == S_IFREG {
-            count += 1
-            return info.st_size
-        }
-        guard info.st_mode & S_IFMT == S_IFDIR,
-              try url.resourceValues(forKeys: [.isPackageKey]).isPackage != true else {
-            throw CopyIssue("无法统计此项目")
-        }
-        var size: Int64 = 0
-        for entry in try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil) {
-            size += try measure(entry)
-        }
-        return size
-    }
-
     @concurrent
-    static func destination(_ url: URL) async throws -> (URL, Int64?) {
+    static func destination(_ url: URL) async throws -> (URL, Int64?, Bool) {
         let resolved = try Disk.canonical(url)
         guard try Disk.info(resolved).st_mode & S_IFMT == S_IFDIR,
               try resolved.resourceValues(forKeys: [.isPackageKey]).isPackage != true else {
@@ -51,6 +40,6 @@ struct Preview: Sendable {
             throw CopyIssue("此文件夹不可写，请检查权限或重新选择。")
         }
         let capacity = try? resolved.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
-        return (resolved, capacity.map(Int64.init))
+        return (resolved, capacity.map(Int64.init), try Disk.canPublishAtomically(resolved))
     }
 }

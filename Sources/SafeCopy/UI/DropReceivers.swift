@@ -28,7 +28,9 @@ struct DropReceivers: ViewModifier {
         }
         let token = UUID()
         generation = token
+        session.pendingDrop += 1
         Task { @MainActor in
+            defer { session.pendingDrop -= 1 }
             var urls: [URL] = []
             for provider in providers {
                 let data: Data? = await withCheckedContinuation { continuation in

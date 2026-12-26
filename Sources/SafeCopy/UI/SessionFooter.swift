@@ -15,7 +15,7 @@ struct SessionFooter: View {
                 .foregroundStyle(.secondary)
             } else if let destination = session.destination {
                 Button("在 Finder 中显示", systemImage: "folder") {
-                    NSWorkspace.shared.open(destination)
+                    NSWorkspace.shared.activateFileViewerSelecting([destination])
                 }
             }
             Spacer()
@@ -25,6 +25,12 @@ struct SessionFooter: View {
                 Button(board.running == nil ? "开始复制" : "加入队列") { board.start(session) }
                     .buttonStyle(.borderedProminent).disabled(!session.canStart)
                     .keyboardShortcut(.return, modifiers: [.command])
+            case .preparing:
+                ProgressView().controlSize(.small)
+                Button("取消检查") { board.pause(session) }
+            case .discarding:
+                ProgressView().controlSize(.small)
+                Text("正在清理临时文件…").foregroundStyle(.secondary)
             case .queued:
                 Button("退出排队") { board.pause(session) }
             case .running:
@@ -32,10 +38,23 @@ struct SessionFooter: View {
             case .pausing:
                 ProgressView().controlSize(.small)
                 Text("正在保存进度…").foregroundStyle(.secondary)
-            case .failed, .paused, .waiting:
-                Button("新建任务") { board.prepare() }
-                Button(session.state == .failed ? "重试未完成项" : "继续") { board.start(session) }
-                    .buttonStyle(.borderedProminent)
+            case .waiting:
+                Button("暂停重试") { board.pause(session) }
+                Button("立即重试") { board.start(session) }.buttonStyle(.borderedProminent)
+            case .failed, .paused:
+                Button("结束任务…") { session.showDiscard = true }
+                    .confirmationDialog("结束任务后无法继续，已完成的文件和来源都会保留。",
+                                        isPresented: $session.showDiscard, titleVisibility: .visible) {
+                        Button("清理本任务残片并结束", role: .destructive) { board.discard(session, removingPartials: true) }
+                        Button("仅移除任务记录") { board.discard(session, removingPartials: false) }
+                        Button("返回", role: .cancel) {}
+                    } message: {
+                        Text("仅移除记录会在目标目录留下隐藏的 .part 文件。")
+                    }
+                Button(session.state == .failed ? "重试未完成项" : "继续") {
+                    session.failuresInARow = 0
+                    board.start(session)
+                }.buttonStyle(.borderedProminent)
             case .finished:
                 Button("完成") { board.dismiss(session) }.buttonStyle(.borderedProminent)
             }

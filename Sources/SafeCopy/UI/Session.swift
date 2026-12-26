@@ -5,6 +5,8 @@ import Observation
 final class Session: Identifiable {
     enum State: String {
         case draft = "准备"
+        case preparing = "正在检查"
+        case discarding = "正在清理"
         case queued = "排队中"
         case running = "传输中"
         case pausing = "正在暂停"
@@ -26,6 +28,8 @@ final class Session: Identifiable {
     var checkingSources = false
     var collision = Transfer.Collision.ask
     var strict = false
+    var requiresDirect = false
+    var allowDirect = false
     var keepDate = true
     var stayAwake = true
     var closeOnSuccess = false
@@ -36,6 +40,14 @@ final class Session: Identifiable {
     var decision: Transfer.Collision?
     var expanded = false
     var pinned: Transfer?
+    var showDiscard = false
+    var showDetails = false
+    var filter: ResultRow.Status?
+    var failuresInARow = 0
+    var pendingDrop = 0
+    @ObservationIgnored var workerID = UUID()
+    @ObservationIgnored var waitingTask: Task<Void, Never>?
+    @ObservationIgnored var pinTask: Task<Void, Never>?
     @ObservationIgnored private var probe: Task<Void, Never>?
     @ObservationIgnored private var scan: Task<Void, Never>?
     @ObservationIgnored private var answer: CheckedContinuation<Transfer.Collision, Never>?
@@ -48,12 +60,21 @@ final class Session: Identifiable {
             destination = job.destination
             collision = job.collision
             strict = job.strict
+            requiresDirect = job.direct == true
+            allowDirect = requiresDirect
             keepDate = job.keepDate
             stayAwake = job.stayAwake
             closeOnSuccess = job.closeOnSuccess
             state = .paused
             notice = "发现未完成的任务，继续前将核对来源和目标。"
         }
+    }
+
+    convenience init(finished: FinishedTransfer) {
+        self.init(finished.job)
+        state = .finished
+        notice = nil
+        progress = finished.result
     }
 
     var title: String {
@@ -69,7 +90,7 @@ final class Session: Identifiable {
     }
 
     var canStart: Bool {
-        state == .draft && !sources.isEmpty && destination != nil && !checkingDestination
+        state == .draft && !sources.isEmpty && destination != nil && !checkingDestination && pendingDrop == 0 && (!requiresDirect || allowDirect)
     }
 
     func freeze() -> Transfer? {
@@ -78,7 +99,7 @@ final class Session: Identifiable {
         checkingSources = false
         notice = nil
         let job = Transfer(id: id, sources: sources, destination: destination, collision: collision,
-                           strict: strict, keepDate: keepDate, stayAwake: stayAwake, closeOnSuccess: closeOnSuccess)
+                           strict: strict, direct: requiresDirect && allowDirect, keepDate: keepDate, stayAwake: stayAwake, closeOnSuccess: closeOnSuccess)
         pinned = job
         return job
     }
@@ -138,6 +159,8 @@ final class Session: Identifiable {
                 guard let self, !Task.isCancelled, state == .draft else { return }
                 destination = result.0
                 space = result.1
+                requiresDirect = !result.2
+                allowDirect = false
                 checkingDestination = false
             } catch {
                 guard let self, !Task.isCancelled else { return }
@@ -182,6 +205,8 @@ final class Session: Identifiable {
     func invalidate() {
         probe?.cancel()
         scan?.cancel()
+        waitingTask?.cancel()
+        pinTask?.cancel()
         resolve(.skip)
     }
 }

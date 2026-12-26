@@ -4,6 +4,7 @@ import Observation
 @MainActor @Observable
 final class Workspace {
     private(set) var sessions: [Session] = []
+    private(set) var history: [FinishedTransfer]
     var current: Session
     private(set) var running: Session?
     private var queue: [Session] = []
@@ -18,6 +19,7 @@ final class Workspace {
         self.storage = storage
         self.preferences = preferences
         recent = preferences.stringArray(forKey: "recent") ?? []
+        history = FinishedTransfer.history(in: storage)
         let pending = Transfer.pending(in: storage).map { Session($0) }
         current = pending.first ?? Session()
         sessions = pending.isEmpty ? [current] : pending
@@ -25,7 +27,7 @@ final class Workspace {
 
     func prepare(_ urls: [URL] = []) {
         let canReuse = current.state == .draft && current.sources.isEmpty &&
-            current.destination == nil && !current.checkingDestination
+            current.destination == nil && !current.checkingDestination && current.pendingDrop == 0
         if !canReuse {
             current = Session()
             sessions.append(current)
@@ -34,57 +36,117 @@ final class Workspace {
         showWindow?()
     }
 
+    /// Pin the selected locations before waiting behind another transfer.
+    /// Saving the task here does not create files in the destination.
     func start(_ session: Session) {
-        guard session.state == .draft || session.state == .paused || session.state == .failed else { return }
-        guard let job = session.pinned ?? session.freeze() else { return }
-        do { try job.save(in: storage) }
-        catch {
-            session.notice = error.localizedDescription
-            if session.state == .draft { session.pinned = nil }
+        guard [.draft, .paused, .failed, .waiting].contains(session.state) else { return }
+        session.waitingTask?.cancel()
+        session.waitingTask = nil
+        session.notice = nil
+        if session.state != .draft, session.pinned?.locations != nil {
+            session.state = .queued
+            queue.append(session)
+            runNext()
             return
         }
-        recent.removeAll { $0 == job.destination.path }
-        recent.insert(job.destination.path, at: 0)
-        recent = Array(recent.prefix(6))
-        preferences.set(recent, forKey: "recent")
-        session.state = .queued
-        session.notice = nil
+        guard let job = session.pinned ?? session.freeze() else { return }
+        session.state = .preparing
         queue.append(session)
-        runNext()
+        session.pinTask = Task {
+            defer { session.pinTask = nil; runNext() }
+            do {
+                let pinned = try await job.pinned()
+                try Task.checkCancellation()
+                try pinned.save(in: storage)
+                session.pinned = pinned
+                recent.removeAll { $0 == pinned.destination.path }
+                recent.insert(pinned.destination.path, at: 0)
+                recent = Array(recent.prefix(6))
+                preferences.set(recent, forKey: "recent")
+                session.state = .queued
+            } catch {
+                queue.removeAll { $0 === session }
+                session.pinned = nil
+                session.state = .draft
+                if !Task.isCancelled { session.notice = error.localizedDescription }
+            }
+        }
     }
 
     private func runNext() {
-        guard running == nil, !queue.isEmpty else { return }
-        let session = queue.removeFirst()
-        guard let job = session.pinned else { return }
+        guard running == nil, let session = queue.first, session.state == .queued,
+              let job = session.pinned else { return }
+        queue.removeFirst()
         running = session
         session.progress = ProgressInfo()
         session.state = .running
+        let runID = UUID()
+        session.workerID = runID
         task = Task {
+            defer {
+                session.resolve(.skip)
+                running = nil
+                task = nil
+                runNext()
+            }
             do {
                 let info = try await CopyWorker.run(job, storage: storage, ask: { name in
-                    return await self.resolveConflict(in: session, name: name)
+                    await self.resolveConflict(in: session, name: name)
                 }, report: { value in
                     Task { @MainActor in
-                        if session.state == .running { session.progress = value }
+                        if session.state == .running, session.workerID == runID {
+                            session.progress = value
+                        }
                     }
                 })
                 session.progress = info
                 session.state = info.failures == 0 ? .finished : .failed
+                if session.state == .finished {
+                    history = FinishedTransfer.history(in: storage)
+                    pruneHistory()
+                }
                 if session.closeOnSuccess, session.state == .finished, info.skipped == 0,
                    current === session, queue.isEmpty { hideWindow?() }
-            } catch is CancellationError {
-                session.state = .paused
-                session.notice = "已保存进度，继续时将检查已写入的数据。"
             } catch {
-                session.notice = error.localizedDescription
-                session.state = .failed
+                if Task.isCancelled || error is CancellationError {
+                    session.state = .paused
+                    session.notice = "已保存进度，继续时将检查已写入的数据。"
+                } else {
+                    handle(error, in: session)
+                }
             }
-            session.resolve(.skip)
-            running = nil
-            task = nil
-            runNext()
         }
+    }
+
+    private func handle(_ error: Error, in session: Session) {
+        if TransferFailure.space(error) {
+            session.state = .paused
+            session.notice = "空间或配额不足。请腾出空间后点「继续」，已写入的文件会保留。"
+        } else if session.pinned?.locations?.usesExternalStorage == true,
+                  TransferFailure.connection(error) || TransferFailure.posix(error) == .ENOENT {
+            session.failuresInARow += 1
+            let delay = min(60, 2 << min(session.failuresInARow, 5))
+            // A permanently removed file must not cause an endless retry loop.
+            if session.failuresInARow > 8 {
+                session.state = .paused
+                session.notice = "多次重试后仍不可用。请检查共享是否已挂载、原文件是否仍在，然后继续。"
+                return
+            }
+            session.state = .waiting
+            session.notice = "设备或共享暂时不可用，\(delay) 秒后自动重试。也可以在 Finder 中重新挂载。"
+            session.waitingTask = Task { [weak self, weak session] in
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled, let session, session.state == .waiting else { return }
+                self?.start(session)
+            }
+        } else {
+            session.notice = error.localizedDescription
+            session.state = .failed
+        }
+    }
+
+    func checkWaiting() {
+        for session in sessions where session.state == .waiting { start(session) }
     }
 
     private func resolveConflict(in session: Session, name: String) async -> Transfer.Collision {
@@ -100,9 +162,29 @@ final class Workspace {
             session.state = .pausing
             task?.cancel()
             session.resolve(.skip)
-        } else if session.state == .queued {
+        } else if session.state == .preparing {
+            session.pinTask?.cancel()
+        } else if session.state == .queued || session.state == .waiting {
+            session.waitingTask?.cancel()
+            session.waitingTask = nil
             queue.removeAll { $0 === session }
             session.state = .paused
+            runNext()
+        }
+    }
+
+    func discard(_ session: Session, removingPartials: Bool) {
+        guard [.paused, .failed].contains(session.state), let job = session.pinned else { return }
+        session.state = .discarding
+        Task {
+            do {
+                try await Cleanup.discard(job, storage: storage, includingPartials: removingPartials)
+                session.state = .finished
+                dismiss(session)
+            } catch {
+                session.notice = error.localizedDescription
+                session.state = .failed
+            }
         }
     }
 
@@ -112,6 +194,36 @@ final class Workspace {
         sessions.removeAll { $0 === session }
         if sessions.isEmpty { sessions.append(Session()) }
         if current === session, let other = sessions.last { current = other }
+        pruneHistory()
+    }
+
+    func review(_ item: FinishedTransfer) {
+        if let open = sessions.first(where: { $0.id == item.id }) { current = open }
+        else {
+            current = Session(finished: item)
+            sessions.append(current)
+        }
+    }
+
+    private func pruneHistory() {
+        let active = Set(sessions.map(\.id))
+        let expired = history.dropFirst(20).filter { !active.contains($0.id) }
+        for old in expired {
+            do {
+                try old.job.forget(in: storage)
+                history.removeAll { $0.id == old.id }
+            } catch { current.notice = "未能移除过期历史记录。" }
+        }
+    }
+
+    func clearHistory() {
+        for item in history {
+            do {
+                try item.job.forget(in: storage)
+                history.removeAll { $0.id == item.id }
+                if let open = sessions.first(where: { $0.id == item.id }) { dismiss(open) }
+            } catch { current.notice = "无法清除历史记录 · " + error.localizedDescription }
+        }
     }
 
     func clearRecent() {

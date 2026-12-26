@@ -2,13 +2,13 @@ import Foundation
 import Darwin
 
 struct FileID: Codable, Equatable {
-    let device: dev_t
+    var device: dev_t
     let inode: ino_t
     init(_ s: stat) { device = s.st_dev; inode = s.st_ino }
 }
 
 struct Fingerprint: Codable, Equatable {
-    let id: FileID
+    var id: FileID
     let size: Int64
     let seconds: Int
     let nanos: Int
@@ -78,6 +78,10 @@ enum Disk {
             throw CopyIssue("选择的路径已变化，请重新选择")
         }
         return canonical
+    }
+
+    static func canPublishAtomically(_ url: URL) throws -> Bool {
+        try url.resourceValues(forKeys: [.volumeSupportsExclusiveRenamingKey]).volumeSupportsExclusiveRenaming == true
     }
 
     static func validate(_ job: Transfer) throws -> Transfer {

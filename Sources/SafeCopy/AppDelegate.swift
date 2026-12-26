@@ -17,6 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.servicesProvider = self
         installMenus()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(didMount), name: NSWorkspace.didMountNotification, object: nil)
         board.showWindow = { [weak self] in self?.show() }
         board.hideWindow = { [weak self] in self?.window?.orderOut(nil) }
         show()
@@ -50,6 +52,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let paths = pasteboard.propertyList(forType: legacy) as? [String] ?? []
         return paths.filter { $0.hasPrefix("/") }.map { URL(filePath: $0) }
     }
+
+    @objc private func didMount() { board.checkWaiting() }
 
     @objc private func newTask() { board.prepare() }
 

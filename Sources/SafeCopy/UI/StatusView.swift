@@ -2,22 +2,29 @@ import SwiftUI
 
 struct StatusView: View {
     @Bindable var session: Session
+    let storage: URL
+
     var body: some View {
         let info = session.progress
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 Text(session.state == .running ? info.stage : session.state.rawValue).font(.headline)
                 Spacer()
-                if session.state == .running, info.speed > 0, session.conflictName == nil {
-                    Text(Display.bytes(Int64(info.speed)) + "/秒")
-                        .monospacedDigit().foregroundStyle(.secondary)
+                if session.state == .running, session.conflictName == nil {
+                    if info.speed > 0 {
+                        Text(Display.bytes(Int64(info.speed)) + "/秒")
+                            .monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    if let remaining = info.remaining {
+                        Text("剩余" + Display.duration(remaining)).monospacedDigit().foregroundStyle(.secondary)
+                    }
                 }
                 Text(info.fraction, format: .percent.precision(.fractionLength(1))).monospacedDigit()
             }
             ProgressView(value: info.fraction).accessibilityLabel("复制和校验总进度")
             HStack {
                 Text("已写入 " + Display.bytes(info.written))
-                Text("复用 " + Display.bytes(info.reused))
+                if info.reused > 0 { Text("复用 " + Display.bytes(info.reused)) }
                 Text("已校验 " + Display.bytes(info.verified))
                 Spacer()
                 Text("共 " + Display.bytes(info.total))
@@ -38,34 +45,59 @@ struct StatusView: View {
                     .lineLimit(1).truncationMode(.middle).help(info.path)
             }
             Divider()
-            HStack(spacing: 18) {
-                Label("已校验 \(info.complete)", systemImage: "checkmark.circle").foregroundStyle(.green)
-                Label("跳过 \(info.skipped)", systemImage: "forward.end")
-                Label("失败 \(info.failures)", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(info.failures > 0 ? Color.orange : .secondary)
-                Spacer()
-                Text("\(info.count) 个文件").foregroundStyle(.secondary)
-            }
-            if info.messages.isEmpty {
-                Spacer()
-                if session.state == .finished {
-                    VStack(spacing: 8) {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.largeTitle)
-                        Text("复制与校验完成").font(.headline)
-                        Text("所有源文件均已保留").foregroundStyle(.secondary)
-                    }.frame(maxWidth: .infinity)
+            HStack(spacing: 14) {
+                ForEach(ResultRow.Status.allCases, id: \.self) { status in
+                    Button("\(status.rawValue) \(count(status))") { details(status) }
+                        .buttonStyle(.link).disabled(count(status) == 0)
                 }
                 Spacer()
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 7) {
-                        ForEach(Array(info.messages.enumerated()), id: \.offset) { _, message in
-                            Text(message).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                            Divider()
+                Text("\(info.count) 个文件").foregroundStyle(.secondary)
+                Button("查看明细…") { details(nil) }.controlSize(.small).disabled(info.recent.isEmpty)
+            }
+            if !info.recent.isEmpty {
+                List(info.recent.reversed()) { row in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text(row.source).lineLimit(1).truncationMode(.middle).help(row.source)
+                            Spacer()
+                            Text(Display.bytes(row.size)).foregroundStyle(.secondary)
+                            Text(row.status.rawValue).foregroundStyle(color(row.status))
                         }
-                    }.padding(10)
-                }.panelBackground()
+                        if row.status != .copied { Text(row.message).foregroundStyle(.secondary).lineLimit(2) }
+                    }
+                }
+                .listStyle(.plain).scrollContentBackground(.hidden)
+                .clipShape(.rect(cornerRadius: 10)).panelBackground()
+            } else { Spacer() }
+            if session.state == .finished {
+                Label(info.skipped > 0 ? "已结束，存在跳过项目" : "复制与校验完成，源文件已保留",
+                      systemImage: info.skipped > 0 ? "info.circle" : "checkmark.circle.fill")
+                    .foregroundStyle(info.skipped > 0 ? Color.orange : .green)
             }
         }
+        .sheet(isPresented: $session.showDetails) {
+            if let job = session.pinned { ReportView(job: job, storage: storage, filter: session.filter) }
+        }
+    }
+
+    private func count(_ status: ResultRow.Status) -> Int {
+        switch status {
+        case .failed: session.progress.failures
+        case .skipped: session.progress.skipped
+        case .copied: session.progress.complete
+        }
+    }
+
+    private func color(_ status: ResultRow.Status) -> Color {
+        switch status {
+        case .failed: .orange
+        case .copied: .green
+        case .skipped: .secondary
+        }
+    }
+
+    private func details(_ status: ResultRow.Status?) {
+        session.filter = status
+        session.showDetails = true
     }
 }
