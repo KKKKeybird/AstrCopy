@@ -8,7 +8,7 @@
 
 [下载正式版](https://github.com/KKKKeybird/AstrCopy/releases/tag/v1.0.0) · [变更记录](CHANGELOG.md) · [反馈问题](https://github.com/KKKKeybird/AstrCopy/issues)
 
-> 本版支持 Apple Silicon 和 Intel。DMG 和 ZIP 均为临时签名，尚无 Developer ID 签名或 Apple 公证。macOS 可能阻止直接打开，开发者也可以[从源码构建](#从源码构建)。
+> 支持 Apple Silicon 和 Intel。安装包使用临时签名，未经 Apple 公证。如果 macOS 提示无法验证开发者，请看[首次打开](#首次打开)。也可以用 Homebrew 在本机编译，无需付费开发者账号。
 
 默认复制，遇到同名会询问。移动默认严格校验，整批复制成功后需要再次确认，确认清理将永久移除来源。覆盖默认保留旧版。重要资料请保留独立备份，首次试用移动请使用有副本的普通文件。
 
@@ -19,15 +19,32 @@
 
 *界面用原生视图和示例数据渲染，传输速度仅作演示。*
 
-## 开始使用
+## 安装
 
-通过 Homebrew 安装，也可以下载正式版后将 AstrCopy.app 放入应用程序目录。
+选择一种方式即可。已有可用版本的用户无需更换渠道。
+
+**直接下载**　打开[正式版 DMG](https://github.com/KKKKeybird/AstrCopy/releases/download/v1.0.0/AstrCopy-1.0.0-universal-adhoc.dmg)，将 AstrCopy 拖入「应用程序」。发布页提供 [SHA256SUMS](https://github.com/KKKKeybird/AstrCopy/releases/download/v1.0.0/SHA256SUMS) 供核对。
+
+**Homebrew 安装包**　使用预编译的通用版本，无需安装 Xcode。
 
 ```sh
 brew install --cask KKKKeybird/tap/astrcopy
 ```
 
-升级前退出应用，然后运行 `brew upgrade --cask KKKKeybird/tap/astrcopy`。从 SafeCopy 迁移时请先退出旧版，保留任务目录和目标位置的隐藏分片。AstrCopy 沿用原来的应用标识、历史和断点，打开后可手动继续。请勿同时运行两个版本。
+**Homebrew 源码版**　需要能运行 Xcode 26 或更高版本的 Mac。Homebrew 下载对应正式版源码，核对 SHA-256，使用本机架构编译。第二条命令启动应用。
+
+```sh
+brew install --formula KKKKeybird/tap/astrcopy-source
+astrcopy-source
+```
+
+用 `astrcopy-source --reveal` 在 Finder 中定位应用，再将它拖到程序坞。应用由 Homebrew 管理，请勿复制一份到「应用程序」。两个渠道的[升级与切换方法](docs/install.md#升级与切换)不同。
+
+### 首次打开
+
+从「应用程序」启动安装包版，源码版运行 `astrcopy-source`。若提示无法验证开发者或无法检查恶意软件，请先核对下载来源。**仅在确认可信且文件完整时**，到「系统设置 → 隐私与安全性」找到 AstrCopy，选择「仍要打开」并确认。若提示已损坏或会损害电脑，请停止安装。[完整指引](docs/install.md) · [Apple 说明](https://support.apple.com/zh-cn/102445)
+
+## 开始使用
 
 启动一次 AstrCopy。可以在 Finder 中右键选中项，从「服务」进入，或直接打开应用。菜单未出现时，在系统设置的「键盘 → 键盘快捷键 → 服务」中检查 AstrCopy。也可以直接拖文件到窗口。
 

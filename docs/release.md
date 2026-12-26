@@ -8,9 +8,16 @@
 
 打包时会解压 ZIP 并只读挂载 DMG，验证两种架构的签名、Finder 服务、资源、Applications 链接和两份应用文件的一致性。可用 `python3 scripts/validation/verify-package.py 路径.zip 路径.dmg` 复查这一步。
 
-本地包使用临时签名。签名完整性检查通过只说明包装后未被改变。没有 Developer ID 签名和 Apple 公证的本地构建不作为已公证的公开下载版。来自互联网的包可能被 Gatekeeper 拦截。
+默认发布使用临时签名的通用包，同时提供可复核的源码构建。日常发版无需付费开发者账号。签名完整性检查只能验证包是否完整，无法确认开发者身份。发布说明和安装提示均需写明公证状态，链接到[首次打开指引](install.md#首次打开)。不要在安装时移除隔离属性或改动系统安全设置。
 
-## 可公开分发的签名构建
+## GitHub 与 Homebrew
+
+1. 让版本号和正式标签一致，例如 `1.0.0` 和 `v1.0.0`。在已验证的提交上创建标签，发布 DMG、ZIP 和 SHA256SUMS。下载公开附件复查摘要，已发布的版本不重新打包或移动标签。
+2. [Homebrew tap](https://github.com/KKKKeybird/homebrew-tap) 对同一正式版维护两个包。`astrcopy` 使用发布页的通用 ZIP 和 GitHub 提供的 SHA-256。`astrcopy-source` 使用对应标签的源码归档，单独计算并固定 SHA-256。现有同步流程跳过草稿和预发布，将两个配方放在同一提交里。若同版本的归档校验失败，先检查标签和内容，不要自动接受新摘要。
+3. 在 tap 中运行 `ruby tests/test_astrcopy_sync.rb`，再运行两次 `.github/scripts/sync-casks.sh astrcopy`，确认第二次没有变化。核对两个配方的版本、下载地址和摘要。执行安装包的在线审核，并在有 Xcode 的 Mac 上编译、启动和测试源码版。
+4. 源码配方用 Homebrew 的构建沙盒，避免 Swift 系统宏重复创建沙盒。编译前将「关于」里的升级命令改成源码渠道的命令。若调整 `scripts/build.sh` 或相应界面，同时检查 [Formula](https://github.com/KKKKeybird/homebrew-tap/blob/main/Formula/astrcopy-source.rb) 的构建步骤。
+
+## 可选的 Developer ID 签名和 Apple 公证
 
 需要有权使用的 Developer ID Application 签名身份和已配置的 notarytool 钥匙串配置。参考 Apple 的[打包指南](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)及[公证说明](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)。
 
