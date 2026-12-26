@@ -1,6 +1,6 @@
 # SafeCopy 调研与实验记录
 
-2026-12-26 · [开发计划](../README.md)
+2026-12-26 · [开发计划](roadmap.md) · [当前实现的实测结果](validation.md)
 
 交互上采用从 Finder 右键唤起的单任务窗口。技术调研还要回答一个问题，从 Finder 已挂载的 NAS 把大文件复制到 SSD，进程退出后，能否少读 NAS、少写 SSD，同时知道目标是否还等于当前源文件？
 
@@ -22,7 +22,7 @@
 
 **原型验收**　冷启动右键选三项，改两次目标，再取消。目标目录应无写入。再次发起，选定目标，确认开始，暂停后恢复，遇到重名保留两份，结束后筛选失败项再重试。全程不依赖剪贴板内容。
 
-## 按最终操作流程筛选现有项目
+## 按操作流程筛选现有项目
 
 2026-12-26 核对了产品说明和公开源码，未安装这些应用或执行飞牛 SMB 断线测试。判断时分开看三个动作。右键后应带入所选源文件，拖入目标栏只设目录，点开始才传输。运行中暂停、重启后接着写、SMB 重挂后避免重读已完成部分，也分别判断。
 
@@ -34,7 +34,7 @@
 | [SwiftCopy](https://github.com/WZY1023/SwiftCopy/releases/tag/v1.3.0) | 中文、[目标拖入和源拖入分开](https://github.com/WZY1023/SwiftCopy/blob/main/Sources/Interface.swift#L425-L466)、先预览再执行、可选校验 | 未确认右键接收和文件内断点恢复。仓库公开，未见明确授权许可 |
 | [mCopy](https://github.com/pritamsay/mCopy) | Finder 扩展、[NAS 等待和重试](https://github.com/pritamsay/mCopy/blob/main/Sources/MoverCore/NetworkRecovery.swift)、后台校验、持久化任务 | 使用复制或剪切后到目标粘贴的流程。[恢复时逐块读源与目标已有部分](https://github.com/pritamsay/mCopy/blob/main/Sources/MoverCore/TransferFiles.swift#L158-L178)，能少写目标，不能据此推断少读 NAS |
 
-先试 Copyr 的操作体验。若坚持原生开源，优先评估 MacCopy 的窗口复用成本。拿合成文件跑通右键冷启动、拖目标、断线重挂和批量中止保源后，再决定是否复用引擎。
+项目选择独立实现。参考这些工具的公开交互和功能边界，未合并它们的源码或资源。
 
 ## 1　同类工具已经解决了什么
 
@@ -52,7 +52,7 @@
 
 ## 2　本机实验
 
-环境为 Apple Silicon、8 GiB 内存、macOS 27.3.1、Swift 6.4.4、Xcode 27.3，默认开发目录指向 Command Line Tools。实验使用本机 APFS 和合成文件，放在独立的 `/private/tmp` 子目录。没有挂载的 SMB 卷。以下数字描述一次功能实验，不能当作 NAS 测速或断电保证。
+环境为 Apple Silicon、8 GiB 内存、macOS 27.3.1、Swift 6.4.4、Xcode 27.3，默认开发目录指向 Command Line Tools。实验使用本机 APFS 和合成文件，放在独立的 `/private/tmp` 子目录。最初比较 rsync 时没有挂载 SMB 卷。后续原生引擎的 SMB 实验另见[验证记录](validation.md)。以下数字描述一次功能实验，不能当作 NAS 测速或断电保证。
 
 ### 2.1　rsync 的匹配量和源读取量
 
@@ -102,11 +102,11 @@
 
 ## 3　macOS 交互和系统约束
 
-目标栏在主应用内部实现。用 AppKit 的 [NSDraggingDestination](https://developer.apple.com/documentation/appkit/nsdraggingdestination/draggingentered%28_%3A%29) 接收 Finder 拖放，悬停时给出高亮。放下时核对原始拖入项只有一项，读取拖放专用 pasteboard 上的 [file URL](https://developer.apple.com/documentation/appkit/nspasteboard/readingoptionkey/urlreadingfileurlsonly)，验证为可用目录。目标栏只更新任务草稿。异步查询 SMB 容量，丢弃上一目标迟到的结果。无法确认权限时可改用系统选目录面板。此流程不需要读取通用剪贴板或控制 Finder。
+目标栏在主应用内部实现。[AppKit 拖放接口](https://developer.apple.com/documentation/appkit/nsdraggingdestination/draggingentered%28_%3A%29)可以处理目录。当前实现采用 [SwiftUI 拖放](https://developer.apple.com/documentation/swiftui/adopting-drag-and-drop-using-swiftui)，用 NSItemProvider 读取单个文件 URL，验证为普通、可写的目标目录。目标栏只更新任务草稿。异步查询 SMB 容量，丢弃上一目标迟到的结果。无法确认权限时可改用系统选目录面板。此流程不需要读取通用剪贴板或控制 Finder。
 
 - [系统服务](https://support.apple.com/guide/mac-help/use-services-in-apps-mchlp1012/mac)与 [NSServices](https://developer.apple.com/documentation/bundleresources/information-property-list/nsservices) 适合读取 Finder 的选中项。重点测试冷启动时是否完整收到选中的源文件。首版无需知道 Finder 当前目标目录。
 - [Finder Sync 指南](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/Finder.html)明确了同步目录用途。[空白处菜单](https://developer.apple.com/documentation/findersync/fimenukind/contextualmenuforcontainer)存在，但[目标 URL](https://developer.apple.com/documentation/findersync/fifindersynccontroller/targetedurl%28%29)在管理范围外可能为空。仅在用户指定目录试验，避免默认注册整个文件系统。
 - 后续如加增强粘贴，[文件 URL 读取选项](https://developer.apple.com/documentation/appkit/nspasteboard/readingoptionkey/urlreadingfileurlsonly)可以排除普通文本。[剪贴板访问规则](https://developer.apple.com/documentation/appkit/nspasteboard/accessbehavior-swift.enum/ask)要求注意粘贴意图。实测自定义服务是否触发提示，禁止后台轮询。若需用 Apple Events 查询 Finder，说明[自动化权限](https://developer.apple.com/documentation/bundleresources/information-property-list/nsappleeventsusagedescription)，拒绝后仍可选目录。[⌥⌘V 已是 Finder 移动](https://support.apple.com/en-lb/102650)，不要占用。
 - [volumeIdentifier](https://developer.apple.com/documentation/foundation/urlresourcekey/volumeidentifierkey) 不保证跨重启持久，[volumeUUIDString](https://developer.apple.com/documentation/foundation/urlresourcekey/volumeuuidstringkey) 可能缺失。重挂后必须综合多个信号，尤其注意相同卷名、新挂载路径与 SMB 会话变化。
 - [SQLite WAL](https://www.sqlite.org/wal.html) 要求协作进程在同一主机。库放本机 Application Support，明确设置[同步级别](https://sqlite.org/pragma.html#pragma_synchronous)。数据库和目标文件之间没有共同事务。
-- [CryptoKit SHA-256](https://developer.apple.com/documentation/cryptokit/sha256/init%28%29) 支持流式更新。防空闲睡眠使用 [PreventUserIdleSystemSleep](https://developer.apple.com/documentation/iokit/kiopmassertiontypepreventuseridlesystemsleep)，允许显示器休眠。
+- [CryptoKit SHA-256](https://developer.apple.com/documentation/cryptokit/sha256/init%28%29) 支持流式更新。防空闲睡眠可使用 [PreventUserIdleSystemSleep](https://developer.apple.com/documentation/iokit/kiopmassertiontypepreventuseridlesystemsleep)。首版用 ProcessInfo 活动选项实现相同目的，允许显示器休眠。
