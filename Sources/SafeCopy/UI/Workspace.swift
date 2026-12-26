@@ -90,7 +90,14 @@ final class Workspace {
         else { return }
         queue.removeFirst()
         running = session
-        session.progress = ProgressInfo()
+        // A failed attempt to reach an offline volume must not erase the
+        // previous checkpoint from the waiting or paused screen.
+        session.progress.stage = "核对存储位置"
+        session.progress.speed = 0
+        session.progress.remaining = nil
+        session.progress.path = ""
+        session.progress.currentBytes = nil
+        session.progress.currentSize = nil
         session.samples = []
         session.state = .running
         let runID = UUID()
@@ -151,7 +158,7 @@ final class Workspace {
             // A permanently removed file must not cause an endless retry loop.
             if session.failuresInARow > 8 {
                 session.state = .paused
-                session.notice = "多次重试后仍不可用。请检查共享是否已挂载、原文件是否仍在，然后继续。"
+                session.notice = "多次重试后仍不可用。请检查原文件和设备。挂载路径变化时可用「重新定位」。"
                 return
             }
             session.state = .waiting

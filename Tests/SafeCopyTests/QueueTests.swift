@@ -138,9 +138,12 @@ extension QueueTests {
         try fx.manager.moveItem(at: fx.target, to: fx.root.appending(path: "unmounted"))
         let board = try makeWorkspace(fx)
         let session = board.current
+        session.progress.written = 3
+        session.progress.total = 5
         board.start(session)
         try await wait { session.state == .waiting }
         #expect(!fx.manager.fileExists(atPath: fx.target.path))
+        #expect(session.progress.written == 3 && session.progress.total == 5)
         #expect(board.running == nil)
         board.pause(session)
         #expect(session.state == .paused && session.waitingTask == nil)

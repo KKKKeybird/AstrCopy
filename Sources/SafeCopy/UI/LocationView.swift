@@ -19,6 +19,7 @@ struct LocationView: View {
                 }
             }
             .padding(.horizontal, 13).frame(height: 39)
+            .modifier(DropReceivers(session: session, destination: false))
             Divider()
             HStack(spacing: 10) {
                 Text("目标").foregroundStyle(.secondary)
@@ -28,9 +29,10 @@ struct LocationView: View {
                         Text(destination.path).lineLimit(1).truncationMode(.middle)
                             .help(destination.path).textSelection(.enabled)
                         if let free = session.space, session.state == .draft {
-                            Text("可用 " + Display.bytes(free))
+                            let low = free < (session.sourceBytes ?? 0)
+                            Text((low ? "空间可能不足 · 可用 " : "可用 ") + Display.bytes(free))
                                 .font(.caption)
-                                .foregroundStyle(free < (session.sourceBytes ?? 0) ? Color.orange : .secondary)
+                                .foregroundStyle(low ? Color.orange : .secondary)
                         }
                     } else {
                         Text("从 Finder 拖入一个文件夹").foregroundStyle(.secondary)

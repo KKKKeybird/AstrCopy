@@ -74,6 +74,9 @@ def exercise(binary, root, blocks, small):
         (directory / payload.name).unlink()
     run(binary, "strict", payload, target, root / "strict-db")
     ensure(digest(target / payload.name) == original, "strict copy mismatch")
+    checked = run(binary, "review", payload, target, root / "strict-db")
+    ensure(int(checked["passed"]) == 1 and int(checked["read"]) == blocks * BLOCK,
+           "whole-file review mismatch")
     print("Large-file child max RSS %.1f MiB" %
           (resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024**2), flush=True)
     tree = src / "散片"
@@ -84,6 +87,9 @@ def exercise(binary, root, blocks, small):
     result = run(binary, "copy", tree, target, root / "tree-db")
     elapsed = time.monotonic() - begin
     ensure(int(result["complete"]) == small, "missing entries")
+    checked = run(binary, "review", tree, target, root / "tree-db")
+    ensure(int(checked["passed"]) == small and int(checked["read"]) == small * 8,
+           "historical review mismatch")
     for n in range(small):
         expected = n.to_bytes(8, "big")
         name = f"条目-{n}.txt"

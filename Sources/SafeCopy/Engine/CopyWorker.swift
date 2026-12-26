@@ -124,6 +124,7 @@ final class CopyWorker {
         progress.stage = "准备复制"
         send(force: true)
         var stack = [Destination(url: job.destination, id: locations.target.root)]
+        var location = PlanLocation()
         var processed: Int64 = 0
         while processed < plan.entries {
             let page = try journal.page(after: processed)
@@ -137,7 +138,8 @@ final class CopyWorker {
                 }
                 while stack.count > item.depth + 1 { try finishDirectory(stack.removeLast()) }
                 let parent = stack[item.depth]
-                try await visit(item, parent: parent, stack: &stack)
+                let live = try location.resolve(item, sources: job.sources)
+                try await visit(live, parent: parent, stack: &stack)
                 processed = item.id
             }
         }

@@ -31,14 +31,28 @@ struct Runner {
             }
             return
         }
+        if mode == "review" {
+            let finished = FinishedTransfer.history(in: storage)
+            guard finished.count == 1, let record = finished.first,
+                record.job.destination.path == dst.path
+            else { throw CopyIssue("expected one completed review fixture") }
+            let result = try await TargetReview.run(record.job, storage: storage)
+            print("passed \(result.passed) failed \(result.failed) read \(result.read)")
+            if result.failed != 0 { exit(2) }
+            return
+        }
         let threshold = Int64(args.dropFirst(5).first ?? "") ?? 0
         let pending = Transfer.pending(in: storage)
         let job: Transfer
-        if mode == "resume" || mode == "confirm" {
+        if mode == "resume" || mode == "confirm" || mode == "relocate-source" {
             guard pending.count == 1 else { throw CopyIssue("exactly one pending task required") }
             if mode == "confirm" {
                 job = try await pending[0].confirmedTarget(dst)
-                try job.save(in: storage)
+                try await job.saveRelocation(in: storage)
+            } else if mode == "relocate-source" {
+                guard let parent = pending[0].sourceParents.first else { throw CopyIssue("missing parent") }
+                job = try await pending[0].confirmedSources(from: parent, in: src.deletingLastPathComponent())
+                try await job.saveRelocation(in: storage)
             } else {
                 job = pending[0]
             }

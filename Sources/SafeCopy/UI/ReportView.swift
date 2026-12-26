@@ -45,6 +45,7 @@ struct ReportView: View {
                     }
                 }
                 .textSelection(.enabled).padding(.vertical, 4)
+                .contextMenu { ResultActions(row: row) }
             }
             .listStyle(.inset)
             .overlay { if rows.isEmpty { Text("没有符合条件的项目").foregroundStyle(.secondary) } }

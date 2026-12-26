@@ -18,6 +18,15 @@ struct StatusView: View {
                     if let remaining = info.remaining {
                         Text("当前阶段剩余" + Display.duration(remaining)).monospacedDigit().foregroundStyle(.secondary)
                     }
+                } else if session.state == .finished || session.state == .paused || session.state == .failed,
+                    info.elapsed > 0
+                {
+                    Text("本轮用时 " + Display.elapsed(info.elapsed)).monospacedDigit().foregroundStyle(.secondary)
+                    if info.elapsed >= 1, info.written > 0 {
+                        Text("平均写入 " + Display.bytes(Int64(Double(info.written) / info.elapsed)) + "/秒")
+                            .monospacedDigit().foregroundStyle(.secondary)
+                            .help("本轮新增写入量除以本轮总用时，包含扫描、等待与校验")
+                    }
                 }
             }
             ProgressMeters(info: info)
@@ -59,7 +68,11 @@ struct StatusView: View {
                 Text("\(info.count) 个文件").foregroundStyle(.secondary)
                 Button("查看明细…") { details(nil) }.controlSize(.small).disabled(info.recent.isEmpty)
             }
-            if !info.recent.isEmpty {
+            if session.samples.count >= 2, session.conflictName == nil, session.state == .running,
+                info.recent.isEmpty || (info.currentSize ?? 0) >= CopyWorker.blockSize
+            {
+                ThroughputView(samples: session.samples)
+            } else if !info.recent.isEmpty {
                 List(info.recent.reversed()) { row in
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
@@ -70,11 +83,10 @@ struct StatusView: View {
                         }
                         if row.status != .copied { Text(row.message).foregroundStyle(.secondary).lineLimit(2) }
                     }
+                    .contextMenu { ResultActions(row: row) }
                 }
                 .listStyle(.plain).scrollContentBackground(.hidden)
                 .clipShape(.rect(cornerRadius: 10)).panelBackground()
-            } else if session.samples.count >= 2, session.conflictName == nil {
-                ThroughputView(samples: session.samples)
             } else {
                 Spacer()
             }

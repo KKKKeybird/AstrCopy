@@ -1,5 +1,20 @@
 import Foundation
 
+extension ResultRow {
+    func relativeTarget(under root: String) throws -> String {
+        let prefix = root == "/" ? root : root + "/"
+        guard let target, target.utf8.starts(with: prefix.utf8) else {
+            throw CopyIssue("目标记录超出本次任务的目录。")
+        }
+        let relative = String(decoding: target.utf8.dropFirst(prefix.utf8.count), as: UTF8.self)
+        guard !relative.isEmpty, !relative.utf8.contains(0),
+            relative.split(separator: "/", omittingEmptySubsequences: false)
+                .allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." })
+        else { throw CopyIssue("目标记录包含无效的相对路径。") }
+        return relative
+    }
+}
+
 enum Results {
     enum Format: Sendable { case json, sha256 }
 
@@ -54,7 +69,6 @@ enum Results {
         var offset: Int64 = 0
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.withoutEscapingSlashes, .sortedKeys]
-        let prefix = root == "/" ? root : root + "/"
         // Use one snapshot, so a live job cannot change a previous page while exporting.
         try db.exec("BEGIN")
         defer { try? db.exec("ROLLBACK") }
@@ -69,14 +83,12 @@ enum Results {
                     buffer.append(contentsOf: (id == 0 ? "[\n" : ",\n").utf8)
                     buffer.append(try encoder.encode(row))
                 case .sha256:
+                    let relative = try row.relativeTarget(under: root)
                     guard let digest = row.sha256, digest.count == 64, digest.allSatisfy(\.isHexDigit),
-                        let path = row.target, path.utf8.starts(with: prefix.utf8),
-                        !path.contains("\n"), !path.contains("\r"), !path.contains("\\"),
-                        !path.split(separator: "/").contains("..")
+                        !relative.contains("\n"), !relative.contains("\r"), !relative.contains("\\")
                     else {
                         throw CopyIssue("有文件名无法安全写入校验清单，请改为导出 JSON。")
                     }
-                    let relative = String(decoding: path.utf8.dropFirst(prefix.utf8.count), as: UTF8.self)
                     buffer.append(contentsOf: "\(digest)  ./\(relative)\n".utf8)
                 }
                 id = row.id

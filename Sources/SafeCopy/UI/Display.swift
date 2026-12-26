@@ -14,6 +14,12 @@ enum Display {
         return "约 \(n / 3600) 小时 \(n % 3600 / 60) 分"
     }
 
+    static func elapsed(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 1 else { return "不足 1 秒" }
+        let value = Duration.seconds(seconds)
+        return value.formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
+    }
+
     static func icon(for url: URL) -> String {
         if url.hasDirectoryPath { return "folder.fill" }
         switch url.pathExtension.lowercased() {

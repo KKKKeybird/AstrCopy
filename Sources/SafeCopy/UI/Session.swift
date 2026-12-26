@@ -45,6 +45,7 @@ final class Session: Identifiable {
     var pinned: Transfer?
     var showDiscard = false
     var showDetails = false
+    var showReview = false
     var filter: ResultRow.Status?
     var failuresInARow = 0
     var pendingDrop = 0
@@ -98,32 +99,47 @@ final class Session: Identifiable {
         }
     }
 
-    func reselectShare(in storage: URL) {
+    func reselect(sourceParent: URL? = nil, in storage: URL) {
         guard let pinned, state == .paused || state == .failed else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = false
         panel.allowsMultipleSelection = false
-        panel.prompt = "重新确认"
-        panel.message = "请选择原任务的同一共享文件夹。应用将重新检查共享和目录身份。"
+        panel.prompt = "核对位置"
+        panel.resolvesAliases = false
+        if let parent = sourceParent {
+            panel.message = "请选择重新挂载后包含原来源项目的文件夹。\n原位置为 " + parent.path
+        } else {
+            panel.message = "请重新选择同一个目标文件夹。\n原位置为 " + pinned.destination.path
+        }
         panel.begin { response in
             guard response == .OK, let url = panel.url, self.state == .paused || self.state == .failed else {
                 return
             }
             self.state = .preparing
+            self.notice = nil
             self.pinTask = Task {
                 defer {
                     self.pinTask = nil
                     self.state = .paused
                 }
                 do {
-                    let next = try await pinned.confirmedTarget(url)
+                    let next: Transfer
+                    if let sourceParent {
+                        next = try await pinned.confirmedSources(from: sourceParent, in: url)
+                    } else {
+                        next = try await pinned.confirmedTarget(url)
+                    }
                     try Task.checkCancellation()
-                    try next.save(in: storage)
+                    try await next.saveRelocation(in: storage)
                     self.pinned = next
                     self.destination = next.destination
-                    self.notice = "已重新确认原共享，点击继续恢复。"
+                    self.sources = next.sources
+                    self.sourceDescription = self.describeSources()
+                    self.notice = "已核对原位置。点击「继续」后会重新检查两端。"
+                } catch is CancellationError {
+                    self.notice = "检查已取消，原位置不变。"
                 } catch {
                     self.notice = error.localizedDescription
                 }

@@ -34,8 +34,6 @@ if [[ "$mode" == --notarize ]]; then
     spctl --assess --type execute --verbose=2 "$app"
 fi
 ditto -c -k --keepParent --sequesterRsrc "$app" "$zip"
-ditto -x -k "$zip" "$work/unpacked"
-codesign --verify --deep --strict "$work/unpacked/SafeCopy.app"
 mkdir -p "$work/image"
 ditto "$app" "$work/image/SafeCopy.app"
 ln -s /Applications "$work/image/Applications"
@@ -46,7 +44,7 @@ if [[ "$mode" == --notarize ]]; then
     xcrun stapler staple "$dmg"
     xcrun stapler validate "$dmg"
 fi
-hdiutil verify "$dmg"
+python3 scripts/validation/verify-package.py "$zip" "$dmg"
 mkdir -p "$(dirname "$out")"
 mkdir "$out"
 cp "$dmg" "$zip" "$out/"

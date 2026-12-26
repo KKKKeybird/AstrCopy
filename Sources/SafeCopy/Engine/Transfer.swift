@@ -68,22 +68,6 @@ struct Transfer: Codable, Sendable, Identifiable {
         return copy
     }
 
-    @concurrent
-    func confirmedTarget(_ url: URL) async throws -> Self {
-        guard let locations, locations.target.network else {
-            throw CopyIssue("此任务没有需要重新确认的网络目标")
-        }
-        let target = try Disk.canonical(url)
-        let endpoint = try Endpoint.read(target)
-        guard locations.target.matches(endpoint, readOnly: true) else {
-            throw CopyIssue("共享、目录编号或创建时间与原任务不符，无法继续")
-        }
-        var next = self
-        next.destination = target
-        next.locations = Locations(target: endpoint, sources: locations.sources)
-        return try await next.pinned()
-    }
-
     // Clears only local application state. Never interpret recorded file paths
     // as paths to delete, including when a disk is disconnected.
     func forget(in root: URL) throws {

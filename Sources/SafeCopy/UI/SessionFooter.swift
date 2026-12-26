@@ -44,8 +44,18 @@ struct SessionFooter: View {
                 Button("暂停重试") { board.pause(session) }
                 Button("立即重试") { board.start(session) }.buttonStyle(.borderedProminent)
             case .failed, .paused:
-                if session.pinned?.locations?.target.network == true {
-                    Button("确认共享…") { session.reselectShare(in: board.storage) }
+                if let job = session.pinned, job.locations != nil {
+                    Menu("重新定位") {
+                        ForEach(job.sourceParents, id: \.self) { parent in
+                            Button("来源所在文件夹 · " + parent.path + "…") {
+                                session.reselect(sourceParent: parent, in: board.storage)
+                            }
+                        }
+                        Divider()
+                        Button("确认原目标文件夹…") { session.reselect(in: board.storage) }
+                    }
+                    .fixedSize()
+                    .help("当设备重挂后路径变化时，选择原位置并核对身份")
                 }
                 Button("结束任务…") { session.showDiscard = true }
                     .confirmationDialog(
@@ -71,6 +81,13 @@ struct SessionFooter: View {
                 }
                 .buttonStyle(.borderedProminent)
             case .finished:
+                if let job = session.pinned, session.progress.complete > 0 {
+                    Button("复查目标…") { session.showReview = true }
+                        .help("重新读取目标文件，与本任务保存的 SHA-256 比较")
+                        .sheet(isPresented: $session.showReview) {
+                            TargetReviewView(job: job, storage: board.storage)
+                        }
+                }
                 Button("完成") { board.dismiss(session, closeIfEmpty: true) }.buttonStyle(.borderedProminent)
             }
         }

@@ -17,7 +17,10 @@ struct FileChecksum {
     }
 
     mutating func finish() -> String {
-        let bytes = single ?? Data(hash.finalize())
+        Self.hex(single ?? Data(hash.finalize()))
+    }
+
+    static func hex(_ bytes: Data) -> String {
         let hex = Array("0123456789abcdef".utf8)
         var output: [UInt8] = []
         output.reserveCapacity(64)

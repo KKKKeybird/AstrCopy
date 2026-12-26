@@ -13,7 +13,9 @@ struct Preview: Sendable {
             if Task.isCancelled { break }
             do {
                 var size: Int64 = 0
-                try Scan.walk(Disk.canonical(url)) { _, _, info, unsupported in
+                let root = try Disk.canonical(url)
+                guard root.path != "/" else { throw CopyIssue("不能复制系统根目录") }
+                try Scan.walk(root) { _, _, info, unsupported in
                     if unsupported != nil { result.total = nil }
                     if info.st_mode & S_IFMT == S_IFREG {
                         result.count += 1
