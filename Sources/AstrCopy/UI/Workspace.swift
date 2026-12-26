@@ -305,7 +305,10 @@ final class Workspace {
     }
 
     private func handle(_ error: Error, in session: Session) {
-        if TransferFailure.space(error) {
+        if let cloud = error as? CloudWait {
+            session.state = .paused
+            session.notice = cloud.localizedDescription
+        } else if TransferFailure.space(error) {
             session.state = .paused
             session.notice = "空间或配额不足。请腾出空间后点「继续」，已写入的文件会保留。"
         } else if session.pinned?.locations?.usesExternalStorage == true,

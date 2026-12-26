@@ -9,7 +9,12 @@ struct DestinationRow: View {
             Image(systemName: session.destination == nil ? "folder.badge.plus" : "folder.fill")
                 .font(.system(size: 30)).symbolRenderingMode(.hierarchical).foregroundStyle(.blue).frame(width: 44)
             VStack(alignment: .leading, spacing: 4) {
-                Text("目标").font(.callout).foregroundStyle(.secondary)
+                if let provider = session.targetCloud {
+                    Label(provider == .iCloud ? "目标 · iCloud 云盘" : "目标 · 云盘", systemImage: "icloud")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else {
+                    Text("目标").font(.callout).foregroundStyle(.secondary)
+                }
                 if let destination = session.destination {
                     Text(destination.lastPathComponent).font(.headline).lineLimit(1).truncationMode(.middle)
                     Text(destination.path).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
@@ -21,7 +26,7 @@ struct DestinationRow: View {
             }
             if session.destination != nil, let free = session.space, session.state == .draft {
                 let low = free < (session.sourceBytes ?? 0)
-                Text((low ? "空间可能不足 · " : "可用 ") + Display.bytes(free))
+                Text((low ? "空间可能不足 · " : (session.targetCloud == nil ? "可用 " : "本机可用 ")) + Display.bytes(free))
                     .font(.callout).foregroundStyle(low ? Color.orange : .secondary)
             }
             Spacer()

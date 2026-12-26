@@ -6,11 +6,33 @@ extension CopyWorker {
 
     func copy(
         _ url: URL, dir: Int32, entry: inout Receipt, key: String,
-        options: Transfer, expected: Fingerprint, itemID: Int64
+        options: Transfer, expected: Fingerprint, itemID: Int64, dataless: Bool, cloud: CloudLocation?
     ) async throws {
+        if dataless && !options.strict, let published = entry.published,
+            let final = try Disk.at(dir, entry.name), Fingerprint(final) == published,
+            FileID(final) == entry.created, final.st_nlink == 1, final.st_size == expected.size,
+            let prior = try journal.priorResult(itemID), prior.status == options.verificationMode.status,
+            !options.verificationMode.readsContent || (entry.sha256 != nil && entry.sha256 == prior.sha256)
+        {
+            // An evicted source need not be fetched again for an already committed item.
+            progress.reused += expected.size
+            if options.verificationMode.readsContent { progress.verified += expected.size }
+            return
+        }
+        if dataless || cloud == .iCloud {
+            try await CloudFiles.prepare(
+                url, dataless: dataless, location: cloud,
+                status: { stage in
+                    progress.stage = stage
+                    progress.speed = 0
+                    send(force: true)
+                })
+            try Task.checkCancellation()
+        }
         let src = open(url.path, O_RDONLY | O_NOFOLLOW_ANY | O_CLOEXEC | O_NONBLOCK)
         try Disk.check(src)
         defer { close(src) }
+        try Task.checkCancellation()
         guard try Fingerprint(Disk.info(src)) == expected else { throw CopyIssue("来源已变化") }
         let direct = options.direct == true
         if let final = try Disk.at(dir, entry.name),

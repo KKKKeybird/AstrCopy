@@ -2,9 +2,9 @@
 
 ## 当前产物
 
-0.5.0 beta 1 是 GitHub 预发布版。应用包标识为 `top.keybird.SafeCopy`，版本 0.5.0，构建号 50。最低部署版本为 macOS 14。使用 Xcode 当前 SDK 分别编译两种架构，合并后检查每个切片的 SDK 版本不低于 26。打包时包含 MIT 许可文本，不依赖用户安装 rsync 或其他运行时。
+1.0.0 是 GitHub 正式版。应用包标识为 `top.keybird.SafeCopy`，版本 1.0.0，构建号 100。最低部署版本为 macOS 14。使用 Xcode 当前 SDK 分别编译两种架构，合并后检查每个切片的 SDK 版本不低于 26。打包时包含 MIT 许可文本，不依赖用户安装 rsync 或其他运行时。
 
-运行 `scripts/check.sh` 后使用 `scripts/package.sh --local`，在 `releases/AstrCopy-0.5.0-beta.1-universal-adhoc/` 得到 ZIP、DMG 和 SHA256SUMS。脚本拒绝覆盖同名产物目录。需要重新打包时先移走旧产物，保留其原始校验清单。
+运行 `scripts/check.sh --blocks 128 --small-files 3000` 后使用 `scripts/package.sh --local`，在 `releases/AstrCopy-1.0.0-universal-adhoc/` 得到 ZIP、DMG 和 SHA256SUMS。脚本拒绝覆盖同名产物目录。需要重新打包时先移走旧产物，保留其原始校验清单。
 
 打包时会解压 ZIP 并只读挂载 DMG，验证两种架构的签名、Finder 服务、资源、Applications 链接和两份应用文件的一致性。可用 `python3 scripts/validation/verify-package.py 路径.zip 路径.dmg` 复查这一步。
 
@@ -27,14 +27,14 @@ scripts/package.sh --notarize
 4. 该模式先签名应用并提交 ZIP，等待 Apple 返回，装订并验证应用票据，再创建、签名并公证 DMG。检查日志、下载后启动体验和新装的右键入口。它不会发布 GitHub Release。
 5. 在对应产物目录运行 `shasum -a 256 -c SHA256SUMS`。分发时确保 ZIP、DMG 和摘要属于同一次构建。不要把 adhoc 包改名当作公证产物。
 
-目前只验证了临时签名路径，GitHub 预发布附件没有经过 Apple 公证。发布构建会在签名前剥离调试映射，打包检查会拒绝含本机用户目录或构建目录路径的可执行文件。
+目前只验证了临时签名路径，GitHub 正式版附件没有经过 Apple 公证。发布构建会在签名前剥离调试映射，打包检查会拒绝含本机用户目录或构建目录路径的可执行文件。
 
 ## 源码归档
 
 从与构建一致的干净提交导出源码，包含测试、构建脚本、许可证和文档。已忽略的产物目录不会进入源码包。源码归档与本地试用版放在一起时，可以在同一份 SHA256SUMS 里追加它的摘要。
 
 ```sh
-git archive --format=zip --prefix=AstrCopy-0.5.0-beta.1/ HEAD -o /private/tmp/AstrCopy-0.5.0-beta.1-source.zip
+git archive --format=zip --prefix=AstrCopy-1.0.0/ HEAD -o /private/tmp/AstrCopy-1.0.0-source.zip
 ```
 
 ## 维护者检查

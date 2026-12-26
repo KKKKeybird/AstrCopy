@@ -9,6 +9,7 @@ struct Endpoint: Codable, Sendable {
     let network: Bool
     let removable: Bool
     let birth: BirthTime
+    var cloud: CloudLocation?
 
     struct BirthTime: Codable, Equatable, Sendable {
         let seconds: Int
@@ -22,12 +23,20 @@ struct Endpoint: Codable, Sendable {
             .volumeURLForRemountingKey, .volumeIsRemovableKey,
         ])
         let network = values.volumeIsLocal == false
+        let cloud = cloudLocation(url, info: s, network: network)
         return Self(
             root: FileID(s), volume: values.volumeUUIDString,
             share: network ? sanitizedShare(values.volumeURLForRemounting) : nil,
             network: network,
             removable: values.volumeIsInternal == false || values.volumeIsRemovable == true,
-            birth: .init(seconds: s.st_birthtimespec.tv_sec, nanos: s.st_birthtimespec.tv_nsec))
+            birth: .init(seconds: s.st_birthtimespec.tv_sec, nanos: s.st_birthtimespec.tv_nsec), cloud: cloud)
+    }
+
+    static func cloudLocation(_ url: URL, info: stat, network: Bool) -> CloudLocation? {
+        guard !network else { return nil }
+        return CloudLocation.detect(
+            url, ubiquitous: FileManager.default.isUbiquitousItem(at: url),
+            dataless: CloudFiles.isPlaceholder(info))
     }
 
     // Never persist the user name, credentials, or query of a mount URL.
@@ -69,7 +78,8 @@ struct Locations: Codable, Sendable {
                     Endpoint(
                         root: FileID(s), volume: volume.volume, share: volume.share,
                         network: volume.network, removable: volume.removable,
-                        birth: .init(seconds: s.st_birthtimespec.tv_sec, nanos: s.st_birthtimespec.tv_nsec)))
+                        birth: .init(seconds: s.st_birthtimespec.tv_sec, nanos: s.st_birthtimespec.tv_nsec),
+                        cloud: Endpoint.cloudLocation(source, info: s, network: volume.network)))
             } else {
                 let endpoint = try Endpoint.read(source)
                 sources.append(endpoint)

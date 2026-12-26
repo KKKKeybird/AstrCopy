@@ -26,6 +26,10 @@ final class Session: Identifiable {
     var sizes: [URL: Int64] = [:]
     var sourceBytes: Int64?
     var fileCount = 0
+    var cloudFiles = 0
+    var cloudDirectories = 0
+    var targetCloud: CloudLocation? { pinned?.locations?.target.cloud ?? chosenTarget?.cloud }
+    var cloudSource: Bool { pinned?.locations?.sources.contains { $0.cloud != nil } == true }
     var checkingDestination = false
     var checkingSources = false
     var collision = Transfer.Collision.ask
@@ -228,6 +232,8 @@ final class Session: Identifiable {
         sourceDescription = describeSources()
         sourceBytes = nil
         fileCount = 0
+        cloudFiles = 0
+        cloudDirectories = 0
         sizes.removeAll()
         checkingSources = !sources.isEmpty
         guard checkingSources else { return }
@@ -238,6 +244,8 @@ final class Session: Identifiable {
             sizes = result.sizes
             sourceBytes = result.total
             fileCount = result.count
+            cloudFiles = result.placeholders
+            cloudDirectories = result.deferredDirectories
             checkingSources = false
         }
     }

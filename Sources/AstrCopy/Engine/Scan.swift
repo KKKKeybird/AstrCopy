@@ -24,10 +24,12 @@ struct Inventory: Codable {
 enum Scan {
     static func walk(
         _ url: URL, depth: Int = 0, volume: dev_t? = nil, excluding root: FileID? = nil,
+        readInfo: (URL) throws -> stat = Disk.info,
+        openPlaceholderDirectory: (URL) throws -> Bool = { _ in true },
         yield: (URL, Int, stat, String?) throws -> Void
     ) throws {
         try Task.checkCancellation()
-        let info = try Disk.info(url)
+        let info = try readInfo(url)
         let folder = info.st_mode & S_IFMT == S_IFDIR
         guard FileID(info) != root else { throw CopyIssue("目标位于来源内") }
         if volume != nil, volume != info.st_dev {
@@ -38,6 +40,7 @@ enum Scan {
             let unsupported = kind == S_IFREG ? nil : "不支持符号链接或特殊文件"
             return try yield(url, depth, info, unsupported)
         }
+        if CloudFiles.isPlaceholder(info), try !openPlaceholderDirectory(url) { return }
         if try url.resourceValues(forKeys: [.isPackageKey]).isPackage == true {
             return try yield(url, depth, info, "暂不支持文件包")
         }
@@ -66,7 +69,9 @@ enum Scan {
             if name == "." || name == ".." { continue }
             try autoreleasepool {
                 let child = url.appending(component: name, directoryHint: .notDirectory)
-                try walk(child, depth: depth + 1, volume: info.st_dev, excluding: root, yield: yield)
+                try walk(
+                    child, depth: depth + 1, volume: info.st_dev, excluding: root, readInfo: readInfo,
+                    openPlaceholderDirectory: openPlaceholderDirectory, yield: yield)
             }
         }
         guard try Fingerprint(Disk.info(fd)) == Fingerprint(info) else {

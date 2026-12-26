@@ -5,9 +5,15 @@ struct Preview: Sendable {
     var sizes: [URL: Int64] = [:]
     var total: Int64? = 0
     var count = 0
+    var placeholders = 0
+    var deferredDirectories = 0
 
     @concurrent
     static func read(_ urls: [URL]) async -> Self {
+        CloudFiles.metadataOnly { inspect(urls) }
+    }
+
+    static func inspect(_ urls: [URL], readInfo: (URL) throws -> stat = Disk.info) -> Self {
         var result = Self()
         for url in urls {
             if Task.isCancelled { break }
@@ -15,16 +21,26 @@ struct Preview: Sendable {
                 var size: Int64 = 0
                 let root = try Disk.canonical(url)
                 guard root.path != "/" else { throw CopyIssue("不能复制系统根目录") }
-                try Scan.walk(root) { _, _, info, unsupported in
+                let initial = result.deferredDirectories
+                try Scan.walk(
+                    root, readInfo: readInfo,
+                    openPlaceholderDirectory: { _ in
+                        result.deferredDirectories += 1
+                        result.total = nil
+                        return false
+                    }
+                ) { _, _, info, unsupported in
                     if unsupported != nil { result.total = nil }
                     if info.st_mode & S_IFMT == S_IFREG {
                         result.count += 1
+                        if CloudFiles.isPlaceholder(info) { result.placeholders += 1 }
                         size += info.st_size
                     }
                 }
-                result.sizes[url] = size
+                if result.deferredDirectories == initial { result.sizes[url] = size }
                 result.total = result.total.map { $0 + size }
             } catch {
+                if TransferFailure.posix(error) == .EDEADLK { result.deferredDirectories += 1 }
                 result.total = nil
             }
         }

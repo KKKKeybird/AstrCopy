@@ -30,7 +30,8 @@ enum MoveFinalizer {
     @concurrent
     static func finish(
         _ request: Transfer, storage: URL, remove: Bool,
-        report: @Sendable (String) -> Void = { _ in }
+        report: @Sendable (String) -> Void = { _ in },
+        cloudState: @Sendable (URL) throws -> CloudFiles.State = CloudFiles.State.read
     ) async throws -> ProgressInfo {
         let lease = try JobLease(request, storage: storage)
         defer { withExtendedLifetime(lease) {} }
@@ -105,6 +106,14 @@ enum MoveFinalizer {
                         targetID: created.mounted(on: current.target.root.device),
                         fullAttributes: job.keepXattrs != false)
                     guard pair.sourceID != pair.targetID else { throw CopyIssue("来源与目标是同一文件") }
+                    // Preflight the whole batch before changing any source, then
+                    // recheck at each deletion if the provider exposes sync state.
+                    if current.target.cloud == .iCloud || endpoints.target.cloud == .iCloud {
+                        try cloudState(target).checkMoveTarget(target.lastPathComponent)
+                    }
+                    if current.sources[root].cloud == .iCloud || endpoints.sources[root].cloud == .iCloud {
+                        try cloudState(source).checkMoveSource(source.lastPathComponent)
+                    }
                     if row.folder {
                         try checkDirectory(pair, unmodified: true)
                         stack.append(pair)

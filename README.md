@@ -4,9 +4,9 @@
 
 在 Finder 里选中文件，右键打开 **服务 → AstrCopy…**，把目标文件夹拖到窗口上方，点「开始复制」。大文件中断后能复用已写好的部分，完成后可在应用内复查目标或导出 SHA-256 清单。
 
-**0.5.0 beta 1** · macOS 14+ · SwiftUI 与 AppKit · 中文界面 · [MIT](LICENSE)
+**1.0.0 正式版** · macOS 14+ · SwiftUI 与 AppKit · 中文界面 · [MIT](LICENSE)
 
-[下载预发布版](https://github.com/KKKKeybird/AstrCopy/releases/tag/v0.5.0-beta.1) · [变更记录](CHANGELOG.md) · [反馈问题](https://github.com/KKKKeybird/AstrCopy/issues)
+[下载正式版](https://github.com/KKKKeybird/AstrCopy/releases/tag/v1.0.0) · [变更记录](CHANGELOG.md) · [反馈问题](https://github.com/KKKKeybird/AstrCopy/issues)
 
 > 本版支持 Apple Silicon 和 Intel。DMG 和 ZIP 均为临时签名，尚无 Developer ID 签名或 Apple 公证。macOS 可能阻止直接打开，开发者也可以[从源码构建](#从源码构建)。
 
@@ -21,7 +21,7 @@
 
 ## 开始使用
 
-通过 Homebrew 安装，也可以下载预发布版后将 AstrCopy.app 放入应用程序目录。
+通过 Homebrew 安装，也可以下载正式版后将 AstrCopy.app 放入应用程序目录。
 
 ```sh
 brew install --cask KKKKeybird/tap/astrcopy
@@ -106,6 +106,19 @@ brew install --cask KKKKeybird/tap/astrcopy
 传输前应停止写入正在复制的文件。标准模式只能证明目标匹配各块被读取时的数据，不提供目录或文件快照。校验回读可能经过缓存，不能保证突然断电后所有设备都已持久写入。兼容模式不修补已变化的可见字节。
 
 本版不跟随符号链接，不复制活动资料库、应用包、特殊文件和嵌套挂载点。普通文件按内容复制，不保留硬链接关系和稀疏布局。特殊项目请检查失败明细。不要用它迁移系统、可执行程序或依赖这些属性的完整工作环境。
+
+## iCloud 云盘与其他云盘
+
+<img src="docs/images/cloud.png" width="580" alt="任务草稿标记仅在云端的文件和云盘目标">
+
+- **选择时** 只预估本地可读的目录。预览线程会请求系统禁止自动下载，遇到仅有占位信息的目录会延后统计。缺少完整清单时不显示估算总大小。
+- **开始后** 由系统按需载入云盘目录。在决定同名处理方式后，才会为需要复制的文件请求下载。iCloud 报告尚未下载或本地版本过期时会显示等待状态。下载失败、版本冲突或等待约两分钟仍未就绪时，任务会暂停。在 Finder 中确认下载或处理冲突后再点「继续」。如果下载改变了文件身份或修改时间，请核对后重新扫描。
+- **复制到云盘** 时，可用空间是本机磁盘容量。复制和校验完成只表示本机阶段完成，不保证云端已上传，也不检查云端剩余配额。
+- **移动** 需要额外小心。清理前，如果系统明确报告 iCloud 目标仍在上传、上传失败或存在冲突，AstrCopy 会停止清理，保留待确认状态。云盘来源的删除可能同步至其他设备。无法读取同步状态时，请在 Finder 或云盘客户端确认后再移除来源。重要资料建议先复制并保留独立备份。
+
+支持范围包括系统标记的占位文件、iCloud 及常见的 `~/Library/CloudStorage` 目录。第三方云盘由其 File Provider 或客户端负责下载和同步，等待系统文件访问返回时，暂停可能有延迟。未接入服务商账号或云端 API，不支持云端直传、远端哈希核验或自动释放下载。
+
+参考 Apple [占位文件技术说明](https://developer.apple.com/documentation/technotes/tn3150-getting-ready-for-data-less-files)和 [iCloud 云盘文件操作](https://support.apple.com/zh-cn/guide/mac-help/mchl1a02d711/mac)。
 
 ## 断线、暂停与清理
 

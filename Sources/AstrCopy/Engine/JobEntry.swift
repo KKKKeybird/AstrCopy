@@ -15,7 +15,9 @@ extension CopyWorker {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            if TransferFailure.shouldStop(error, external: locations.usesExternalStorage) { throw error }
+            if error is CloudWait || TransferFailure.shouldStop(error, external: locations.usesExternalStorage) {
+                throw error
+            }
             if item.folder {
                 stack.append(Destination(url: parent.url, id: parent.id, blocked: "上级目录无法复制"))
             }
@@ -35,7 +37,8 @@ extension CopyWorker {
             return item.folder ? Destination(url: parent.url, id: parent.id, blocked: "已跳过所在文件夹") : nil
         }
         let currentSource = item.stamp.mounted(on: locations.sources[item.root].root.device)
-        guard try Fingerprint(Disk.info(item.url)) == currentSource else {
+        let sourceInfo = try Disk.info(item.url)
+        guard Fingerprint(sourceInfo) == currentSource else {
             throw CopyIssue("来源已更改，请检查后另建任务")
         }
         let dir = try Disk.directory(parent.url)
@@ -136,7 +139,9 @@ extension CopyWorker {
         let reused = progress.reused
         let before = progress.written
         try await copy(
-            item.url, dir: dir, entry: &entry, key: item.key, options: job, expected: currentSource, itemID: item.id
+            item.url, dir: dir, entry: &entry, key: item.key, options: job, expected: currentSource,
+            itemID: item.id, dataless: CloudFiles.isPlaceholder(sourceInfo),
+            cloud: locations.sources[item.root].cloud
         )
         if let created = entry.created, job.collision.replaces || job.collision == .ask {
             try journal.put("output/\(created.inode)", [item.id])
@@ -177,7 +182,9 @@ extension CopyWorker {
             if job.keepPermissions == true { try Metadata.permissions(from: src, to: target) }
             try journal.clearResult(item.id)
         } catch {
-            if TransferFailure.shouldStop(error, external: locations.usesExternalStorage) { throw error }
+            if error is CloudWait || TransferFailure.shouldStop(error, external: locations.usesExternalStorage) {
+                throw error
+            }
             try record(item, .failed, error.localizedDescription)
         }
     }

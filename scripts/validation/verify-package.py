@@ -21,6 +21,9 @@ def inspect(app):
     info = plistlib.loads((contents / "Info.plist").read_bytes())
     checked(info["CFBundleIdentifier"] == "top.keybird.SafeCopy", "wrong bundle identifier")
     checked(info["CFBundleExecutable"] == "AstrCopy", "missing entry point")
+    expected = plistlib.loads((Path(__file__).resolve().parents[2] / "Resources/Info.plist").read_bytes())
+    for key in ("CFBundleShortVersionString", "CFBundleVersion"):
+        checked(info[key] == expected[key], "unexpected " + key)
     checked(any(s.get("NSMenuItem", {}).get("default") == "AstrCopy…" and s.get("NSPortName") == "AstrCopy"
                 and s.get("NSMessage") == "prepareCopy" and "public.file-url" in s["NSSendTypes"]
                 for s in info["NSServices"]), "missing Finder service")

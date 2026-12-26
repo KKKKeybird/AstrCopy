@@ -17,6 +17,14 @@ struct MoveConfirmation: View {
             if let location = session.destination {
                 Text("目标   " + location.path).textSelection(.enabled).lineLimit(2).truncationMode(.middle)
             }
+            if session.targetCloud != nil {
+                Label("本机写入完成不代表云端已同步。请先在 Finder 中确认上传完成。", systemImage: "icloud.and.arrow.up")
+                    .foregroundStyle(.orange)
+            }
+            if session.cloudSource {
+                Label("移除云盘来源也可能同步删除其他设备上的文件。", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            }
             Text("将移除以下来源及其中已核对的内容").font(.headline)
             List(session.sources, id: \.self) { url in
                 Text(url.path).lineLimit(2).truncationMode(.middle).help(url.path).textSelection(.enabled)

@@ -43,6 +43,14 @@ struct SourceList: View {
                 Button("添加…", systemImage: "plus") { session.openPicker(destination: false) }.keyboardShortcut("o")
             }
             .padding(.vertical, 7)
+            if session.cloudDirectories > 0 || session.cloudFiles > 0 {
+                Label(
+                    session.cloudDirectories > 0
+                        ? "部分云盘目录尚未下载，开始后再统计并按需读取。"
+                        : "\(session.cloudFiles) 个文件仅在云端，开始后按需下载。", systemImage: "icloud.and.arrow.down"
+                )
+                .font(.callout).foregroundStyle(.secondary)
+            }
             if session.sources.count > 1 {
                 List(session.sources, id: \.self, selection: $selection) { url in
                     HStack {

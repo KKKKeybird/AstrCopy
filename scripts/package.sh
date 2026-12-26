@@ -18,7 +18,7 @@ case "$mode" in
     *) echo "Usage: $0 [--local|--notarize]" >&2; exit 2 ;;
 esac
 version=$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)
-label="AstrCopy-$version-beta.1-$suffix"
+label="AstrCopy-$version-$suffix"
 out="$PWD/releases/$label"
 if [[ -e "$out" ]]; then echo "Destination already exists: $out" >&2; exit 1; fi
 export TMPDIR="$work" UNIVERSAL=1 CONFIGURATION=release SAFECOPY_BUILD_DIR="$work"

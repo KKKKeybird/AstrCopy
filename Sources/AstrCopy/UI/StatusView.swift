@@ -87,6 +87,10 @@ struct StatusView: View {
                 Spacer()
             }
             if session.state == .finished {
+                if session.targetCloud != nil && info.complete > 0 {
+                    Label("仅确认本机写入，云端同步进度请在 Finder 中查看。", systemImage: "icloud")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 if info.endedEarly == true {
                     Label("任务提前结束，未完成的文件请查看文件日志。", systemImage: "exclamationmark.circle").foregroundStyle(.orange)
                 } else if let status = info.moveState {

@@ -174,7 +174,16 @@ final class CopyWorker {
         do {
             var inventory = Inventory()
             for (root, source) in job.sources.enumerated() {
-                try Scan.walk(source, excluding: locations.target.root) { url, depth, info, unsupported in
+                try Scan.walk(
+                    source, excluding: locations.target.root,
+                    openPlaceholderDirectory: { url in
+                        progress.stage = "等待云盘载入目录"
+                        progress.path = url.path
+                        send(force: true)
+                        return true
+                    }
+                ) { url, depth, info, unsupported in
+                    progress.stage = "正在扫描"
                     inventory.entries += 1
                     let folder = (info.st_mode & S_IFMT) == S_IFDIR
                     let item = PlanItem(

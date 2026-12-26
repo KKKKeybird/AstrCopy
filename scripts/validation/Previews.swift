@@ -91,6 +91,24 @@ struct Previews {
         session.sourceBytes = 1_600_000_000
         session.fileCount = 1
         try render("single")
+        let online = URL(
+            filePath: "/Users/Example/Library/CloudStorage/Drive/海岸航拍.mov", directoryHint: .notDirectory)
+        let cloudTarget = URL(
+            filePath: "/Users/Example/Library/Mobile Documents/com~apple~CloudDocs/旅行", directoryHint: .isDirectory)
+        let cloud = Session(Transfer(id: UUID(), sources: [online], destination: cloudTarget))
+        cloud.pinned = nil
+        cloud.notice = nil
+        cloud.state = .draft
+        cloud.cloudFiles = 1
+        cloud.sourceBytes = 1_600_000_000
+        cloud.fileCount = 1
+        cloud.chosenTarget = Endpoint(
+            root: FileID(stat()), volume: nil, share: nil, network: false, removable: false,
+            birth: .init(seconds: 0, nanos: 0), cloud: .iCloud)
+        cloud.space = 90_000_000_000
+        board.current = cloud
+        try render("cloud")
+        board.current = session
         session.expanded = true
         window.setContentSize(NSSize(width: 740, height: 1000))
         try render("options")
