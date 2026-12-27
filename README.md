@@ -2,6 +2,8 @@
 
 # AstrCopy
 
+简体中文 · [English guide](#english)
+
 在 Finder 里选中文件，右键打开 **服务 → AstrCopy…**，把目标文件夹拖到窗口上方，点「开始复制」。大文件中断后能复用已写好的部分，完成后可在应用内复查目标或导出 SHA-256 清单。
 
 **1.0.0 正式版** · macOS 14+ · SwiftUI 与 AppKit · 中文界面 · [MIT](LICENSE)
@@ -171,3 +173,26 @@ scripts/package.sh --local
 构建脚本末行会打印应用位置。默认构建 Apple Silicon 与 Intel 通用程序。若只需要当前机器架构，运行 `UNIVERSAL=0 scripts/build.sh`。带 `adhoc` 的包使用临时签名，未经 Apple 公证。
 
 [验证记录与实机清单](docs/validation.md) · [发布流程](docs/release.md) · [开发路线](docs/roadmap.md) · [选型调研](docs/research.md)
+
+## English
+
+AstrCopy copies files on macOS 14 or later. If a transfer stops, it checks existing chunks before reusing them. After a verified copy you can disconnect the source and check the destination again against the saved SHA-256 hashes.
+
+[Download for Apple Silicon and Intel](https://github.com/KKKKeybird/AstrCopy/releases/latest) · [Report a problem](https://github.com/KKKKeybird/AstrCopy/issues) · [MIT license](LICENSE)
+
+The interface is in Simplified Chinese. The universal build is ad hoc signed and has no Apple notarization. Check the release source and SHA256SUMS before opening it. You can also install the prebuilt app with `brew install --cask KKKKeybird/tap/astrcopy` or build locally with Xcode 26 or later using `brew install --formula KKKKeybird/tap/astrcopy-source`.
+
+### Try a resumable copy
+
+1. Launch AstrCopy once. Select a test file in Finder and choose **Services → AstrCopy…** or drag the file into the app.
+2. Drop a folder onto **目标** (destination). Choose **复制** (copy) and **标准校验** (standard verification). Press ⌘↩.
+3. Choose **暂停** (pause), then **继续** (resume). After quitting and reopening, resume manually. Cancelling ends the task.
+4. Open **历史** (history) and choose **复查目标…** to recheck verified files. To check an exported manifest independently, run `shasum -a 256 -c "/path/to/AstrCopy.sha256"` from the destination folder.
+
+![Copy and verification progress with sample data](docs/images/progress.png)
+
+Standard mode reads back the destination. Strict mode also rereads the source. Keep source files unchanged during transfer. On some SMB shares and exFAT disks, compatibility mode exposes unfinished files under their final names. For cloud folders, verification covers the local copy only.
+
+**Moving files can permanently delete the originals.** Cleanup requires a separate confirmation and bypasses the Trash. Keep an independent backup. Use ordinary files for testing. App bundles, symlinks and live libraries are outside the supported scope.
+
+[Back to the Chinese guide](#astrcopy)
